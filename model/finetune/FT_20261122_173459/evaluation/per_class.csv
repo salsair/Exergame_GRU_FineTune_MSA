@@ -1,0 +1,9 @@
+model,kelas,precision,recall,f1,support
+pretrained,palm,0.9875,0.7900,0.8778,100
+pretrained,fist,0.7769,1.0000,0.8744,94
+pretrained,grabbing,0.8919,0.6600,0.7586,100
+pretrained,thumb_index,0.8403,1.0000,0.9132,100
+fine_tuning,palm,0.9765,0.8300,0.8973,100
+fine_tuning,fist,0.9677,0.9574,0.9626,94
+fine_tuning,grabbing,0.8785,0.9400,0.9082,100
+fine_tuning,thumb_index,0.9083,0.9900,0.9474,100

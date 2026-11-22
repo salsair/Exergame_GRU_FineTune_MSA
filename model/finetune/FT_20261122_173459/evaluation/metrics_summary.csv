@@ -1,0 +1,3 @@
+model,n,accuracy,precision_weighted,recall_weighted,f1_weighted,model_path
+pretrained,394,0.8604,0.8756,0.8604,0.8557,model/GRU/311025_GRU_3.keras
+fine_tuning,394,0.9289,0.9322,0.9289,0.9283,model\finetune\FT_20261122_173459\gru_ft.keras

@@ -16,8 +16,17 @@ python code\collect_stage1.py --uji --sisi kanan
 ```
 
 1. `git status` harus bersih (semua perubahan sudah di-commit) agar setiap sesi tercatat dengan versi kode yang tepat.
-2. `--cek-kamera` harus menunjukkan laju mendekati 30 FPS. Jika jauh di bawah: coba `--camera 1` (kamera eksternal), ruangan lebih terang, atau port USB lain.
-3. Uji coba lengkap dengan tangan peneliti (kode P99), lalu hapus: `rmdir /s /q data\stage1\P99`.
+2. `--cek-kamera` memeriksa kamera indeks 0 sampai 3. Untuk setiap kamera ditampilkan resolusi, format (MJPG/YUY2),
+   dan laju baca, lalu pratinjau 4 detik agar terlihat kamera mana yang webcam eksternal (tidak ada frame yang disimpan).
+   Pilih indeks webcam eksternal yang berstatus OK (1280x720, mendekati 30 FPS), lalu tulis di `code/settings.py`:
+   `CAMERA_INDEX = <indeks>`. Nilai ini menjadi indeks awal di formulir Tahap 1 dan di formulir game, sehingga
+   Tahap 1 dan Tahap 2 memakai kamera yang sama. Jika FPS rendah: ruangan lebih terang (webcam memperpanjang
+   waktu pencahayaan di ruangan gelap sehingga FPS turun), port USB lain, atau tutup aplikasi lain yang memakai kamera.
+3. Uji coba lengkap dengan tangan peneliti (kode P99) memakai webcam yang akan dipakai. Di `session.json` sesi itu,
+   pastikan `camera_actual` = 1280x720 dan `camera_measured_fps` mendekati 30. Data P99 tidak perlu dihapus karena
+   otomatis dikecualikan dari dataset dan MSA.
+4. Saat sesi, kamera yang tidak mencapai target memunculkan peringatan kuning di layar perekaman, dan nilai FPS
+   tiap percobaan berwarna kuning bila di bawah 25 FPS.
 
 ## Saat sesi pasien
 

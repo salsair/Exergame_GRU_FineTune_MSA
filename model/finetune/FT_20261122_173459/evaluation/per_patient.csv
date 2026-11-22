@@ -1,0 +1,5 @@
+model,participant,n,accuracy
+pretrained,P05,200,0.7750
+pretrained,P07,194,0.9485
+fine_tuning,P05,200,0.9300
+fine_tuning,P07,194,0.9278

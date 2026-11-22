@@ -1,0 +1,177 @@
+{
+  "run_id": "FT_20261122_173459",
+  "created_at": "2026-11-22T17:35:46",
+  "source_model": "model/GRU/311025_GRU_3.keras",
+  "source_model_sha1": "70b0402f8de3a7ba4680fb11d8189590070ee31a",
+  "dataset_dir": "data/dataset",
+  "dataset_info": {
+    "dataset_version": "dataset-v1",
+    "created_at": "2026-11-22T17:31:10",
+    "n_records": 1970
+  },
+  "split": {
+    "method": "terstratifikasi_sisi",
+    "seed": 42,
+    "ratios": [
+      0.6,
+      0.2,
+      0.2
+    ],
+    "groups": {
+      "train": [
+        "P02",
+        "P03",
+        "P04",
+        "P06",
+        "P08",
+        "P10"
+      ],
+      "val": [
+        "P01",
+        "P09"
+      ],
+      "test": [
+        "P05",
+        "P07"
+      ]
+    },
+    "created_at": "2026-11-22T17:31:10",
+    "sides": {
+      "P01": "kiri",
+      "P02": "kanan",
+      "P03": "kiri",
+      "P04": "kiri",
+      "P05": "kanan",
+      "P06": "kanan",
+      "P07": "kiri",
+      "P08": "kiri",
+      "P09": "kanan",
+      "P10": "kanan"
+    },
+    "saved_at": "2026-11-22T17:31:10"
+  },
+  "data": {
+    "train_patients": 6,
+    "train_records": 1176,
+    "train_records_after_aug": 1176,
+    "val_patients": 2,
+    "val_records": 400,
+    "test_used": false
+  },
+  "augmentation": {
+    "jitter_sigma": 0.005,
+    "scale_range": 0.15,
+    "rotation_deg": 15.0,
+    "mode": "replace",
+    "copies": 1,
+    "applied_to": "train saja",
+    "mirror": false,
+    "order": "scaling -> rotasi 2D (x-y) -> jitter, terhadap wrist, sebelum normalisasi"
+  },
+  "hyperparameters": {
+    "optimizer": "Adam",
+    "lr": 0.0001,
+    "batch_size": 32,
+    "max_epochs": 100,
+    "early_stopping_patience": 20,
+    "monitor": "val_accuracy",
+    "seed": 42
+  },
+  "freeze": {
+    "n_gru_frozen": 2,
+    "layers": [
+      {
+        "name": "gru_234",
+        "class": "GRU",
+        "units": 128,
+        "trainable": false,
+        "params": 79104
+      },
+      {
+        "name": "dropout_570",
+        "class": "Dropout",
+        "units": null,
+        "trainable": true,
+        "params": 0
+      },
+      {
+        "name": "gru_235",
+        "class": "GRU",
+        "units": 64,
+        "trainable": false,
+        "params": 37248
+      },
+      {
+        "name": "dropout_571",
+        "class": "Dropout",
+        "units": null,
+        "trainable": true,
+        "params": 0
+      },
+      {
+        "name": "gru_236",
+        "class": "GRU",
+        "units": 32,
+        "trainable": true,
+        "params": 9408
+      },
+      {
+        "name": "dropout_572",
+        "class": "Dropout",
+        "units": null,
+        "trainable": true,
+        "params": 0
+      },
+      {
+        "name": "dense_388",
+        "class": "Dense",
+        "units": 64,
+        "trainable": true,
+        "params": 2112
+      },
+      {
+        "name": "dropout_573",
+        "class": "Dropout",
+        "units": null,
+        "trainable": true,
+        "params": 0
+      },
+      {
+        "name": "dense_389",
+        "class": "Dense",
+        "units": 32,
+        "trainable": true,
+        "params": 2080
+      },
+      {
+        "name": "dropout_574",
+        "class": "Dropout",
+        "units": null,
+        "trainable": true,
+        "params": 0
+      },
+      {
+        "name": "dense_390",
+        "class": "Dense",
+        "units": 4,
+        "trainable": true,
+        "params": 132
+      }
+    ],
+    "trainable_params": 13732,
+    "frozen_params": 116352
+  },
+  "result": {
+    "epochs_run": 90,
+    "best_epoch": 70,
+    "best_val_accuracy": 0.9925000071525574,
+    "val_accuracy_before": 0.9175000190734863,
+    "val_loss_before": 0.6065260171890259
+  },
+  "environment": {
+    "python": "3.11.9",
+    "tensorflow": "2.16.1",
+    "keras": "3.15.1",
+    "platform": "Windows-10-10.0.22631-SP0"
+  }
+}
