@@ -16,6 +16,15 @@ DIRECTION_VECTORS = {
 }
 
 
+# Tombol keyboard bantuan peneliti -> arah (Tabel 3.8)
+KEYBOARD_KEYS = (
+    ("atas", (pygame.K_UP, pygame.K_w)),
+    ("bawah", (pygame.K_DOWN, pygame.K_s)),
+    ("kiri", (pygame.K_LEFT, pygame.K_a)),
+    ("kanan", (pygame.K_RIGHT, pygame.K_d)),
+)
+
+
 class Player(pygame.sprite.Sprite):
     def __init__(self, pos, groups, obstacle_sprites, camera_input=None, map_width=None, map_height=None,
                  allow_keyboard=False):
@@ -43,6 +52,7 @@ class Player(pygame.sprite.Sprite):
         self.control_with_gesture = True
         # Keyboard hanya untuk debugging (temuan T4: baseline tetap menerima keyboard saat mode gestur)
         self.allow_keyboard = allow_keyboard
+        self.keyboard_moves = []    # langkah keyboard (bantuan peneliti) yang belum dicatat oleh Level
 
         # Status
         self.status = 'down_idle'
@@ -83,6 +93,16 @@ class Player(pygame.sprite.Sprite):
         if self.moving:
             return  # jangan ambil input kalau sedang bergerak ke target
 
+        if self.control_with_gesture:
+            # Mode gestur + bantuan keyboard: langkah satu tile dengan mekanisme yang sama dengan gestur
+            if pygame.time.get_ticks() - self.last_move_time < self.move_cooldown_duration:
+                return
+            for direction, key_codes in KEYBOARD_KEYS:
+                if any(keys[k] for k in key_codes):
+                    self.keyboard_move(direction)
+                    break
+            return
+
         if keys[pygame.K_UP] or keys[pygame.K_w]:
             self.direction = pygame.math.Vector2(0, -1)
             self.status = 'up'
@@ -102,6 +122,18 @@ class Player(pygame.sprite.Sprite):
             self.direction = pygame.math.Vector2(1, 0)
             self.status = 'right'
             self.start_tile_move()
+
+    def keyboard_move(self, direction):
+        """Satu langkah keyboard (bantuan peneliti). Dicatat di self.keyboard_moves untuk dilog Level."""
+        dx, dy, status = DIRECTION_VECTORS[direction]
+        self.finish_glide()
+        self.status = status
+        moved = self.move_tile(dx, dy)
+        target = self._glide[1] if self._glide else self.rect.center
+        self.last_move_time = pygame.time.get_ticks()
+        self.keyboard_moves.append({"direction": direction, "moved": moved,
+                                    "pos": (int(target[0]), int(target[1]))})
+        return moved
 
     def start_tile_move(self):
         self.moving = True

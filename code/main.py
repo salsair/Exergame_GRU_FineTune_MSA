@@ -230,6 +230,17 @@ class Game:
         self.active_level_instance = None
         self.current_game_state = "MENU"
 
+    def discard_level_by_operator(self):
+        """Batalkan level yang salah dipilih: TIDAK masuk levels.csv, riwayat, maupun analisis.
+        Jejaknya tetap ada di events.csv/session.json (level_discard) supaya bisa ditelusuri."""
+        level = self.active_level_instance
+        if level:
+            level.finished = True
+            self.logger.cancel_pause()
+            self.logger.level_discard()
+        self.active_level_instance = None
+        self.current_game_state = "MENU"
+
     def end_session(self, reason, note=""):
         if self.active_level_instance:
             self.stop_level_by_operator()
@@ -329,6 +340,8 @@ class Game:
                     self.current_game_state = "PLAYING_LEVEL"
                 elif action == "MENU":
                     self.stop_level_by_operator()
+                elif action == "DISCARD":
+                    self.discard_level_by_operator()
                 elif action == "QUIT":
                     self.quit()
                 if hasattr(self, 'last_game_surface_before_pause'):

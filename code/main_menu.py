@@ -102,6 +102,8 @@ class MainMenu:
 
     # ------------------------------------------------------------------
     def show_pause_menu(self, frozen_surface=None):
+        """Aksi: RESUME, MENU (hentikan, hasil dicatat), DISCARD (batalkan, TIDAK dicatat), QUIT."""
+        confirm = False                                  # konfirmasi dua langkah untuk DISCARD
         while True:
             if frozen_surface:
                 self.screen.blit(frozen_surface, (0, 0))
@@ -110,14 +112,26 @@ class MainMenu:
             self.screen.blit(shade, (0, 0))
             mouse = pygame.mouse.get_pos()
 
-            card = T.panel(self.screen, (WIDTH // 2 - 260, 150, 520, 400))
+            card = T.panel(self.screen, (WIDTH // 2 - 260, 120, 520, 480))
             T.text(self.screen, "JEDA", 40, T.TEXT, (card.centerx, card.y + 34), "midtop", title=True)
-            T.text(self.screen, "Waktu level berhenti selama jeda istirahat.", 20, T.MUTED,
-                   (card.centerx, card.y + 100), "midtop")
-            b_resume = T.UIButton((card.x + 60, card.y + 160, card.w - 120, 70), "Lanjutkan", "success", 28)
-            b_stop = T.UIButton((card.x + 60, card.y + 256, card.w - 120, 70), "Hentikan level", "danger", 26,
-                                sublabel="hasil tetap dicatat")
-            for b in (b_resume, b_stop):
+            if not confirm:
+                T.text(self.screen, "Waktu level berhenti selama jeda istirahat.", 20, T.MUTED,
+                       (card.centerx, card.y + 100), "midtop")
+                b_resume = T.UIButton((card.x + 60, card.y + 150, card.w - 120, 70), "Lanjutkan", "success", 28)
+                b_stop = T.UIButton((card.x + 60, card.y + 240, card.w - 120, 70), "Hentikan level", "danger", 26,
+                                    sublabel="hasil tetap dicatat")
+                b_discard = T.UIButton((card.x + 60, card.y + 330, card.w - 120, 70), "Batalkan level", "secondary",
+                                       26, sublabel="salah pilih level: TIDAK dicatat")
+                buttons = (b_resume, b_stop, b_discard)
+            else:
+                T.text(self.screen, "Level ini akan dibuang dan tidak masuk data.", 22, T.WARNING,
+                       (card.centerx, card.y + 100), "midtop", bold=True)
+                T.text(self.screen, "Gunakan hanya bila level salah dipilih.", 20, T.MUTED,
+                       (card.centerx, card.y + 136), "midtop")
+                b_yes = T.UIButton((card.x + 60, card.y + 200, card.w - 120, 70), "Ya, batalkan", "danger", 28)
+                b_back = T.UIButton((card.x + 60, card.y + 290, card.w - 120, 70), "Kembali", "secondary", 26)
+                buttons = (b_yes, b_back)
+            for b in buttons:
                 b.draw(self.screen, mouse)
 
             for event in pygame.event.get():
@@ -126,11 +140,24 @@ class MainMenu:
                 if handle_common_event(event):
                     continue
                 if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    if confirm:
+                        confirm = False
+                        break
                     return "RESUME"
-                if b_resume.clicked(event):
-                    return "RESUME"
-                if b_stop.clicked(event):
-                    return "MENU"
+                if confirm:
+                    if b_yes.clicked(event):
+                        return "DISCARD"
+                    if b_back.clicked(event):
+                        confirm = False
+                        break
+                else:
+                    if b_resume.clicked(event):
+                        return "RESUME"
+                    if b_stop.clicked(event):
+                        return "MENU"
+                    if b_discard.clicked(event):
+                        confirm = True
+                        break
 
             pygame.display.update()
             self.clock.tick(30)

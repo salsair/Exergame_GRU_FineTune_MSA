@@ -83,6 +83,7 @@ class Level:
         self._time_warned = False
         self.gesture_steps = 0          # gestur terkonfirmasi yang dieksekusi
         self.blocked_steps = 0          # gestur terkonfirmasi tetapi terhalang
+        self.keyboard_steps = 0         # langkah keyboard (bantuan peneliti), bukan gestur
 
         # --- Sprite groups ---
         self.visible_sprites = YSortCameraGroup(self.screen_surface, None)
@@ -250,6 +251,13 @@ class Level:
 
         self.screen_surface.fill("black")
         self.visible_sprites.update()
+        if self.player.keyboard_moves:                 # bantuan keyboard: hitung dan catat terpisah dari gestur
+            for km in self.player.keyboard_moves:
+                self.keyboard_steps += 1
+                sound.play("step" if km["moved"] else "bump")
+                if self.logger:
+                    self.logger.keyboard_step(km)
+            self.player.keyboard_moves.clear()
         self.player_item_collection_logic()
 
         self.visible_sprites.custom_draw(self.player, map_surface=self.map_surface, map_rect=self.map.rect)
@@ -288,6 +296,7 @@ class Level:
                 "heart_ids_used": " ".join(map(str, self.heart_ids_used)),
                 "gesture_steps": self.gesture_steps,
                 "blocked_steps": self.blocked_steps,
+                "keyboard_steps": self.keyboard_steps,
                 "confirmed_gestures": stats.get("confirmed", 0),
                 "dwell_resets": stats.get("dwell_resets", 0),
                 "releases": stats.get("releases", 0),

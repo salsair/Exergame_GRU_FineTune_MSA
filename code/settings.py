@@ -45,9 +45,10 @@ HITBOX_OFFSET = {
 # Konfigurasi penelitian (Salsabila, 2026)
 # ===========================================================================
 
-# Model yang dipakai game. Ganti ke model hasil fine tuning setelah tersedia,
-# atau jalankan: python code\main.py --model <path>
-MODEL_PATH = "model/GRU/311025_GRU_3.keras"
+# Model yang dipakai game: hasil fine tuning GRU (22-11-2026, tanpa augmentasi cermin; dipilih
+# dari akurasi validasi). Model pretrained Ulfa (2026) tetap ada di model/GRU/311025_GRU_3.keras.
+# Ganti lewat: python code\main.py --model <path>. Jalur dan sha256 model dicatat di tiap sesi.
+MODEL_PATH = "model/finetune/FT_20261122_173459/gru_ft.keras"
 
 # Indeks kamera awal di formulir sesi
 CAMERA_INDEX = 1   # Logitech Brio (MJPG); 0 = kamera laptop. Cek ulang: --cek-kamera
@@ -70,8 +71,12 @@ CONTROL_CONFIG = {
 STAGE1_ROOT = "data/stage1"          # registry Tahap 1 (sisi paretik)
 STAGE2_ROOT = "data/stage2"          # log sesi game + riwayat_permainan.csv
 
-# Keyboard menggerakkan karakter hanya untuk debugging (python code\main.py --keyboard)
-ALLOW_KEYBOARD = False
+# Keyboard (panah atau WASD) ikut menggerakkan karakter sebagai BANTUAN peneliti bila pasien
+# kesulitan. Memakai mekanisme langkah yang sama dengan gestur (tabrakan, animasi), dan SETIAP
+# langkah keyboard dicatat di events.csv (source=keyboard, type=keyboard_step) serta dihitung di
+# levels.csv (kolom keyboard_steps) agar level yang dibantu dapat dikenali saat analisis.
+# Matikan dengan False. Lewat perintah: python code\main.py --keyboard (memaksa aktif).
+ALLOW_KEYBOARD = True
 
 # ---------------------------------------------------------------------------
 # Gambar panduan gestur.

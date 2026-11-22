@@ -41,7 +41,8 @@ LEVEL_COLUMNS = ["session_id", "participant", "hand_condition", "hand_side", "at
                  "level_key", "time_limit_s", "status", "completion_time_s", "hearts_collected",
                  "hearts_target", "hcr_percent", "ended_by", "paused_s", "gesture_steps", "blocked_steps",
                  "confirmed_gestures", "dwell_resets", "releases", "mean_dwell_s",
-                 "hearts_available_on_map", "heart_ids_used", "keluhan", "catatan", "t_start_s", "t_end_s"]
+                 "hearts_available_on_map", "heart_ids_used", "keluhan", "catatan", "t_start_s", "t_end_s",
+                 "keyboard_steps"]
 
 END_REASONS = {
     "selesai": "Seluruh level selesai",
@@ -186,6 +187,12 @@ class GameSessionLogger:
         self._event("game", type="step", gesture=move.get("gesture"), direction=move.get("direction"),
                     moved=int(bool(move.get("moved"))), player_x=x, player_y=y)
 
+    def keyboard_step(self, move):
+        """Langkah keyboard (bantuan peneliti), BUKAN gestur. move: direction, moved, pos."""
+        x, y = move.get("pos", (None, None))
+        self._event("keyboard", type="keyboard_step", direction=move.get("direction"),
+                    moved=int(bool(move.get("moved"))), player_x=x, player_y=y)
+
     def heart(self, collected, pos=None):
         x, y = pos if pos else (None, None)
         self._event("game", type="heart", detail=str(collected), player_x=x, player_y=y)
@@ -224,6 +231,15 @@ class GameSessionLogger:
             dur = self.t() - self._rest_since
             self._rest_since = None
             self._event("game", type="resume", detail=f"{dur:.1f}|dihentikan")
+
+    def level_discard(self):
+        """Level dibatalkan peneliti (salah pilih): tidak ada baris di levels.csv, hanya jejak di events dan
+        session.json. Frame/event kontrol attempt ini tetap ada di berkas mentah tetapi tidak dianalisis."""
+        info = {"attempt": self.attempt, "level": self.level, "t_s": round(self.t(), 3)}
+        self._event("game", type="level_discard", detail=f"level {self.level}")
+        self.meta.setdefault("discarded_levels", []).append(info)
+        self._write_meta()
+        self.level = None
 
     def level_end(self, result, keluhan="", catatan=""):
         t_end = self.t()
