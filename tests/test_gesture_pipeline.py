@@ -77,7 +77,7 @@ class TestFeaturesIdenticalToBaseline(unittest.TestCase):
             gp.engineer_features(np.zeros((20, 3)))
 
     def test_label_order_matches_verified_model(self):
-        self.assertEqual(gp.GESTURE_LABELS, ("palm", "fist", "thumb_index", "grabbing"))
+        self.assertEqual(gp.GESTURE_LABELS, ("palm", "fist", "grabbing", "thumb_index"))
 
     def test_direction_map_matches_proposal_table_3_8(self):
         self.assertEqual(gp.GESTURE_TO_DIRECTION,

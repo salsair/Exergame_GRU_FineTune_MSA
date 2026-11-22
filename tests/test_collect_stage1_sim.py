@@ -219,7 +219,7 @@ class TestCollectSimulation(unittest.TestCase):
             else:
                 sys.modules[k] = v
 
-    def run_app(self, keys, info=None, extra_args=(), detect_pattern=None, form_returns=True):
+    def run_app(self, keys, info=None, extra_args=(), detect_pattern=None, form_returns=True, camera_fps=30.0):
         clock = FakeClock()
         cv2, Hands = install_fakes(detect_pattern)
         for m in MODULES[2:]:
@@ -236,7 +236,7 @@ class TestCollectSimulation(unittest.TestCase):
 
         rc = collect_stage1.main(["--out", self.tmp, *extra_args], ui_factory=lambda: self.ui,
                                  form_fn=form_fn, reader_factory=lambda cap: self.reader,
-                                 hands_factory=lambda: Hands())
+                                 hands_factory=lambda: Hands(), fps_probe=lambda cap: camera_fps)
         return rc, cv2
 
     def session_dir(self, code="P03"):
@@ -371,6 +371,34 @@ class TestCollectSimulation(unittest.TestCase):
         rc, cv2 = self.run_app(one_trial("enter"), info=info)
         self.assertEqual(cv2.written_video_frames, 0)
         self.assertFalse(os.path.exists(os.path.join(self.session_dir(), "videos")))
+
+    def test_camera_ok_has_no_warning_and_fps_recorded(self):
+        self.run_app(one_trial("enter"))
+        self.assertTrue(all(v["camera_warning"] is None for v in self.ui.views))
+        with open(os.path.join(self.session_dir(), "session.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        self.assertEqual(meta["camera_measured_fps"], 30.0)
+
+    def test_low_camera_fps_warns_operator(self):
+        """Webcam 720p dalam format YUY2 hanya ~10 FPS: operator harus melihat peringatan di layar."""
+        self.run_app(one_trial("enter"), camera_fps=10.0)
+        self.assertIn("10 FPS", self.ui.views[0]["camera_warning"])
+        with open(os.path.join(self.session_dir(), "session.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["camera_measured_fps"], 10.0)
+
+    def test_camera_index_default_from_settings(self):
+        import collect_stage1
+        import settings
+        self.assertEqual(collect_stage1.uji_info(collect_stage1.parse_args(["--uji"]))["camera"],
+                         settings.CAMERA_INDEX)
+        self.assertEqual(collect_stage1.uji_info(collect_stage1.parse_args(["--uji", "--camera", "2"]))["camera"], 2)
+
+    def test_camera_problems(self):
+        import collect_stage1 as c
+        ok = {"width": 1280, "height": 720}
+        self.assertEqual(c.camera_problems(ok, 29.5), [])
+        self.assertEqual(c.camera_problems(ok, 10.0), ["10 FPS"])
+        self.assertEqual(c.camera_problems({"width": 640, "height": 480}, None), ["resolusi 640x480"])
 
 
 if __name__ == "__main__":

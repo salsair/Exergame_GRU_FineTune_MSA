@@ -193,6 +193,10 @@ class Stage1UI:
         pygame.draw.circle(self.screen, GREEN if det else RED, (pill.left + 22, pill.centery), 9)
         self._text("Tangan terdeteksi" if det else "Tangan tidak terdeteksi",
                    self.f_small, WHITE, (pill.left + 42, pill.centery), "midleft")
+        if view.get("camera_warning"):
+            warn = pygame.Rect(pill.right + 12, pill.top, sw - pill.right - 36, pill.height)
+            self._panel(warn, (0, 0, 0, 175), radius=20)
+            self._text(view["camera_warning"], self.f_small, AMBER, (warn.left + 18, warn.centery), "midleft")
 
         bottom = pygame.Rect(0, sh - 84, sw, 84)
         self._panel(bottom)
@@ -215,7 +219,8 @@ class Stage1UI:
         elif state == "TINJAU":
             s = view["summary"]
             ok = s["detection_rate"] >= view["warn_threshold"]
-            color = GREEN if ok else AMBER
+            fps_ok = s["effective_fps"] >= view.get("min_fps", 0)
+            color = GREEN if ok and fps_ok else AMBER
             self._text(f"{s['n_frames']} frame  ·  deteksi {s['detection_rate'] * 100:.0f}%  ·  "
                        f"{s['effective_fps']:.1f} FPS", self.f_title, color, (24, bottom.top + 8))
             self._text("ENTER bentuk penuh   P sebagian   R ulangi   S lewati (tidak terbentuk)   N catatan",
@@ -229,6 +234,9 @@ class Stage1UI:
                        self.f_small, AMBER if view.get("note_editing") else MUTED, (info.left + 14, info.top + 24))
             if not ok:
                 self._text("Deteksi rendah, pertimbangkan ulangi (R)", self.f_body, AMBER,
+                           (sw - 24, sh - 172), "midright")
+            elif not fps_ok:
+                self._text("FPS rendah: cek cahaya / kamera", self.f_body, AMBER,
                            (sw - 24, sh - 172), "midright")
             if view.get("note_editing"):
                 self._text("Ketik catatan, ENTER simpan, ESC batal", self.f_small, AMBER,

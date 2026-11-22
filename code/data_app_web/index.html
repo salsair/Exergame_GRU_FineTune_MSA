@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Penelitian Exergame</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --panel2:#f0f2f5; --line:#e2e5ea; --text:#1d232b; --muted:#667080;
+  --accent:#2f6fde; --accent-soft:#e6eefc; --ok:#1f8a5b; --ok-soft:#e3f4ec; --warn:#b7791f; --warn-soft:#fbf1df;
+  --bad:#c0392b; --bad-soft:#fbe7e5; --c1:#2f6fde; --c2:#e07b39; --c3:#1f8a5b; --c4:#8e5bd1;
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08); --r:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#12151a; --panel:#1a1e25; --panel2:#222831; --line:#2d343e; --text:#e6e9ee; --muted:#9aa3af;
+  --accent:#6d9cf0; --accent-soft:#1f2b40; --ok:#4cc38a; --ok-soft:#173226; --warn:#e0a84f; --warn-soft:#3a2d17;
+  --bad:#ef6f61; --bad-soft:#3d1f1c; --c1:#6d9cf0; --c2:#f0955a; --c3:#4cc38a; --c4:#b08ae6; --shadow:none;}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+.app{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+nav{background:var(--panel);border-right:1px solid var(--line);padding:18px 12px;position:sticky;top:0;height:100vh}
+nav h1{font-size:15px;margin:0 8px 2px}
+nav .sub{color:var(--muted);font-size:12px;margin:0 8px 18px}
+nav button{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;color:var(--text);
+  text-align:left;padding:9px 10px;border-radius:8px;font:inherit;cursor:pointer;margin-bottom:2px}
+nav button:hover{background:var(--panel2)}
+nav button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+nav .foot{position:absolute;bottom:16px;left:20px;right:12px;color:var(--muted);font-size:11px;word-break:break-all}
+main{padding:24px 28px 60px;max-width:1280px;min-width:0}
+h2{font-size:22px;margin:0 0 4px}
+.lead{color:var(--muted);margin:0 0 20px}
+h3{font-size:15px;margin:0 0 12px}
+.grid{display:grid;gap:14px}
+.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow)}
+.stat .k{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.stat .v{font-size:26px;font-weight:650;margin:2px 0}
+.stat .d{color:var(--muted);font-size:12.5px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--text);padding:7px 13px;border-radius:8px;font:inherit;cursor:pointer}
+.btn:hover{background:var(--panel2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.sm{padding:4px 9px;font-size:12.5px}
+input,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+input[type=number]{width:96px}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted)}
+.tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;max-height:520px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--panel2);font-weight:600;cursor:pointer;user-select:none;z-index:1}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--accent-soft)}
+tr.sel td{background:var(--accent-soft)}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600}
+.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.mut{background:var(--panel2);color:var(--muted)}
+.note{background:var(--panel2);border-radius:8px;padding:10px 12px;color:var(--muted);font-size:13px}
+.note.warn{background:var(--warn-soft);color:var(--warn)} .note.bad{background:var(--bad-soft);color:var(--bad)}
+.note.ok{background:var(--ok-soft);color:var(--ok)}
+.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--line)}
+.steps li:last-child{border:0}
+.steps .dot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;
+  background:var(--panel2);color:var(--muted)}
+.steps .done .dot{background:var(--ok);color:#fff} .steps .now .dot{background:var(--accent);color:#fff}
+.steps .t{font-weight:600} .steps .s{color:var(--muted);font-size:12.5px}
+pre.log{background:#0f1318;color:#cfe3d4;border-radius:8px;padding:10px 12px;max-height:300px;overflow:auto;font:12px/1.45 Consolas,monospace;margin:0;white-space:pre-wrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px;min-height:34px;align-content:flex-start}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:7px;padding:3px 4px 3px 9px;background:var(--panel);font-size:13px}
+.chip select{padding:1px 2px;font-size:12px}
+.col3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.col3 .card{padding:12px}
+svg text{fill:var(--muted);font-size:11px}
+svg .axis{stroke:var(--line)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.hand-wrap{display:grid;grid-template-columns:260px 1fr;gap:14px;align-items:start}
+canvas{background:var(--panel2);border-radius:8px;width:260px;height:260px}
+.toast{position:fixed;right:20px;bottom:20px;background:var(--text);color:var(--bg);padding:10px 14px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none;max-width:420px}
+.toast.show{opacity:1}
+.hidden{display:none!important}
+.mt{margin-top:14px} .mb{margin-bottom:14px}
+.muted{color:var(--muted)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv b{font-weight:600;color:var(--muted)}
+@media (max-width:860px){main{padding:16px}.app{grid-template-columns:1fr}nav{position:static;height:auto}nav .foot{position:static;margin-top:10px}.col3{grid-template-columns:1fr}.hand-wrap{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav>
+  <h1>Data Penelitian</h1>
+  <div class="sub">Exergame rehabilitasi stroke</div>
+  <button data-page="ringkasan" class="active">Ringkasan</button>
+  <button data-page="tahap1">Tahap 1 <span id="nb1" class="pill mut"></span></button>
+  <button data-page="dataset">Dataset &amp; Split <span id="nbd" class="pill mut"></span></button>
+  <button data-page="model">Model <span id="nbm" class="pill mut"></span></button>
+  <button data-page="tahap2">Tahap 2 <span id="nb2" class="pill mut"></span></button>
+  <button data-page="ekspor">Ekspor</button>
+  <div class="foot" id="foot"></div>
+</nav>
+<main>
+
+<!-- RINGKASAN -->
+<section id="p-ringkasan">
+  <h2>Ringkasan</h2>
+  <p class="lead">Status data dan alur pengolahan. Hanya kode partisipan yang ditampilkan.</p>
+  <div class="grid g4" id="ov-cards"></div>
+  <div class="grid g2 mt">
+    <div class="card"><h3>Alur pengolahan</h3><ul class="steps" id="ov-steps"></ul></div>
+    <div class="card"><h3>Catatan</h3>
+      <div class="note">Aplikasi membaca folder <code id="ov-root"></code>. Data tidak dikirim ke mana pun; server hanya bisa dibuka dari komputer ini.</div>
+      <div class="note mt">File <code>kunci_identitas.csv</code> (nama pasien) tidak pernah dibaca aplikasi ini.</div>
+      <div class="note mt">Elemen permainan dan MSA adalah data pendukung, bukan indikator kondisi klinis.</div>
+    </div>
+  </div>
+</section>
+
+<!-- TAHAP 1 -->
+<section id="p-tahap1" class="hidden">
+  <h2>Tahap 1 &mdash; Data gestur tangan paretik</h2>
+  <p class="lead">Sesi akuisisi, percobaan yang diterima, dan kualitas deteksi. Klik sesi untuk melihat percobaan, klik percobaan untuk melihat bentuk tangan.</p>
+  <div class="row mb"><label class="row"><input type="checkbox" id="s1-uji"> tampilkan sesi uji coba (P99)</label></div>
+  <div class="tbl-wrap" id="s1-table"></div>
+  <div id="s1-detail" class="mt hidden">
+    <div class="card">
+      <div class="row"><h3 id="s1-title" style="margin:0"></h3><span class="sp"></span><span class="muted" id="s1-meta"></span></div>
+      <div class="tbl-wrap mt" id="s1-trials"></div>
+    </div>
+    <div class="card mt hidden" id="s1-hand">
+      <h3 id="hand-title"></h3>
+      <div class="hand-wrap">
+        <div><canvas id="hand-canvas" width="520" height="520"></canvas>
+          <input type="range" id="hand-slider" min="0" max="0" value="0" style="width:260px">
+          <div class="muted" id="hand-info"></div></div>
+        <div><div class="note">Titik merah pada garis waktu = frame yang dipilih sampling 5 FPS. Frame yang tidak terdeteksi tidak digambar dan dikeluarkan saat pemeriksaan kualitas.</div>
+          <div id="hand-strip" class="mt"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- DATASET -->
+<section id="p-dataset" class="hidden">
+  <h2>Dataset &amp; Patient-wise Split</h2>
+  <p class="lead">Sampling 5 FPS, pemeriksaan kualitas, 76 fitur (Subbab 3.3.3), dan pembagian pasien 60:20:20 (Subbab 3.3.4).</p>
+  <div class="card">
+    <div class="row"><button class="btn primary" id="ds-build">Bangun / perbarui dataset</button>
+      <label class="row"><input type="checkbox" id="ds-p99"> ikutkan P99 (uji coba)</label>
+      <span class="sp"></span><span class="muted" id="ds-when"></span></div>
+    <div id="ds-warn" class="mt"></div>
+  </div>
+  <div id="ds-body" class="hidden">
+    <div class="grid g4 mt" id="ds-cards"></div>
+    <div class="card mt"><h3>Record per pasien dan gestur</h3><div id="ds-chart"></div>
+      <div class="tbl-wrap mt" id="ds-qc"></div></div>
+    <div class="card mt">
+      <div class="row"><h3 style="margin:0">Pembagian pasien</h3><span class="sp"></span>
+        <label class="row muted">seed <input type="number" id="sp-seed" value="42"></label>
+        <button class="btn" id="sp-random">Acak</button>
+        <button class="btn primary" id="sp-save">Simpan pembagian</button></div>
+      <p class="muted" style="margin:8px 0 12px">Pindahkan pasien dengan memilih kelompok di setiap kartu. Data test hanya dipakai untuk evaluasi akhir.</p>
+      <div class="col3" id="sp-cols"></div>
+      <div id="sp-msg" class="mt"></div>
+      <div class="tbl-wrap mt" id="sp-table"></div>
+    </div>
+  </div>
+</section>
+
+<!-- MODEL -->
+<section id="p-model" class="hidden">
+  <h2>Model &mdash; Fine tuning dan evaluasi</h2>
+  <p class="lead">GRU 128 dan 64 dibekukan; GRU 32 dan Dense dilatih (Subbab 3.3.5). Model terbaik dipilih dari akurasi validasi; data test hanya untuk evaluasi (Subbab 3.3.6).</p>
+  <div class="card">
+    <h3>Fine tuning baru</h3>
+    <div class="row">
+      <label class="f">Model sumber<select id="ft-source"></select></label>
+      <label class="f">Learning rate<input type="number" id="ft-lr" value="0.0001" step="0.00001"></label>
+      <label class="f">Batch<input type="number" id="ft-batch" value="32"></label>
+      <label class="f">Epoch maks<input type="number" id="ft-epochs" value="100"></label>
+      <label class="f">Patience<input type="number" id="ft-pat" value="20"></label>
+      <label class="f">Seed<input type="number" id="ft-seed" value="42"></label>
+      <label class="f">Augmentasi<select id="ft-aug"><option value="replace">ganti (Sulistio, 2025)</option><option value="append">tambah ke data asli</option><option value="none">tanpa augmentasi</option></select></label>
+      <label class="f">Salinan<input type="number" id="ft-copies" value="1" min="1"></label>
+    </div>
+    <div class="row mt"><button class="btn primary" id="ft-start">Mulai fine tuning</button>
+      <button class="btn danger hidden" id="job-stop">Hentikan proses</button>
+      <span class="muted" id="job-status"></span></div>
+    <div class="note mt">Augmentasi (jitter 0,005; scaling 0,15; rotasi 15&deg;) hanya untuk data train. Fine tuning butuh TensorFlow di komputer ini dan bisa memakan waktu beberapa menit.</div>
+    <pre class="log mt hidden" id="job-log"></pre>
+  </div>
+  <div id="runs" class="mt"></div>
+</section>
+
+<!-- TAHAP 2 -->
+<section id="p-tahap2" class="hidden">
+  <h2>Tahap 2 &mdash; Pengujian exergame</h2>
+  <p class="lead">Hasil per level (Completion Status, Completion Time, HCR, Level Achievement) dan perbandingan intra-pasien tangan paretik vs nonparetik.</p>
+  <div class="row mb">
+    <label class="f">Partisipan<select id="s2-p"></select></label>
+    <label class="f">Kondisi tangan<select id="s2-c"><option value="">semua</option><option>paretik</option><option>nonparetik</option></select></label>
+    <label class="row" style="margin-top:16px"><input type="checkbox" id="s2-uji"> sertakan sesi uji coba</label>
+  </div>
+  <div class="grid g4" id="s2-cards"></div>
+  <div class="card mt"><h3>Perbandingan paretik vs nonparetik</h3>
+    <div class="row"><label class="f">Ukuran<select id="s2-metric">
+      <optgroup label="Evaluasi performa permainan">
+      <option value="completion_time_s">Completion Time (detik)</option>
+      <option value="hcr_percent">Heart Completion Rate (%)</option>
+      <option value="detection_rate">Rasio frame tangan terdeteksi</option></optgroup>
+      <optgroup label="Motion Stability Analysis">
+      <option value="msa:ts_ldlj_mean">Trajectory Smoothness – LDLJ rata-rata (lebih tinggi = lebih halus)</option>
+      <option value="msa:pc_mean">Pose Consistency (lebih kecil = lebih konsisten)</option>
+      <option value="msa:dwell_mean_s">Dwell Stability – durasi dwell rata-rata (s)</option>
+      <option value="msa:dwell_max_hold_s">Dwell Stability – durasi tahan maksimum (s)</option>
+      <option value="msa:dwell_resets">Dwell Stability – jumlah dwell reset</option>
+      <option value="msa:ci_count">Control Interruptions – jumlah</option>
+      <option value="msa:ci_per_min">Control Interruptions – per menit bermain</option></optgroup></select></label></div>
+    <div id="s2-chart" class="mt"></div>
+    <div class="note mt">Memakai percobaan terakhir per level untuk setiap kondisi tangan. Tangan nonparetik adalah pembanding intra-pasien, bukan representasi tangan sehat. Keempat parameter MSA ditampilkan terpisah, tidak digabung menjadi satu skor.</div>
+  </div>
+  <div class="card mt"><div class="row"><h3 style="margin:0">Motion Stability Analysis per level</h3><span class="sp"></span>
+      <span class="muted" id="msa-when"></span><button class="btn primary" id="msa-run">Hitung / perbarui MSA</button></div>
+    <div id="msa-msg" class="mt"></div>
+    <div class="tbl-wrap mt" id="msa-table"></div>
+    <div class="note mt">LDLJ dihitung pada segmen transisi (confirm → mulai menahan gestur berikutnya) dari centroid landmark dalam piksel, setelah filter low-pass 6 Hz. PC dan Dwell Stability dihitung pada episode pemertahanan. CI = kehilangan deteksi ≥ 0,15 s + reset karena input tidak valid; pergantian gestur tidak dihitung. Indikator deskriptif, bukan bukti pemulihan klinis.</div>
+  </div>
+  <div class="card mt"><h3>Hasil per level</h3><div class="tbl-wrap" id="s2-levels"></div></div>
+  <div class="card mt"><h3>Sesi</h3><div class="tbl-wrap" id="s2-sessions"></div></div>
+</section>
+
+<!-- EKSPOR -->
+<section id="p-ekspor" class="hidden">
+  <h2>Ekspor</h2>
+  <p class="lead">Unduh tabel sebagai CSV atau Excel. Semua tabel hanya berisi kode partisipan.</p>
+  <div class="card"><div class="row"><button class="btn primary" id="ex-all">Unduh rekap lengkap (Excel, satu file banyak sheet)</button>
+    <label class="row"><input type="checkbox" id="ex-uji"> sertakan sesi uji coba</label></div></div>
+  <div class="card mt"><div class="tbl-wrap" id="ex-list" style="max-height:none"></div></div>
+</section>
+
+</main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const GL = ["palm","fist","grabbing","thumb_index"];
+const GN = {palm:"Palm (Telapak)", fist:"Fist (Kepal)", grabbing:"Grabbing (Cengkeram)", thumb_index:"Thumb index (Huruf L)"};
+const COLORS = ["var(--c1)","var(--c2)","var(--c3)","var(--c4)"];
+const STATUS = {completed:["Completed","ok"], partially_completed:["Partially","warn"], not_completed:["Not completed","bad"]};
+let state = {page:"ringkasan", s1:null, ds:null, split:null, s2:null, models:null, jobTimer:null};
+
+async function api(path, body){
+  const r = await fetch(path, body===undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const j = await r.json().catch(()=>({error:"respon tidak valid"}));
+  if(!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),3500); }
+function esc(s){ return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function fmt(v,d=2){ if(v===null||v===undefined||v==="") return "–"; const n=Number(v); return isFinite(n)? (Number.isInteger(n)&&d>0? String(n): n.toLocaleString("id-ID",{maximumFractionDigits:d,minimumFractionDigits:0})) : esc(v); }
+function pct(v){ return v==null? "–" : (100*v).toLocaleString("id-ID",{maximumFractionDigits:1})+"%"; }
+function pill(text, cls){ return `<span class="pill ${cls}">${esc(text)}</span>`; }
+function statusPill(s){ const x=STATUS[s]; return x? pill(x[0],x[1]) : esc(s||"–"); }
+
+/* tabel generik yang bisa diurutkan */
+function table(el, cols, rows, opts={}){
+  const st = el._sort || {k:null, dir:1};
+  let data = rows.slice();
+  if(st.k){ data.sort((a,b)=>{ const x=a[st.k], y=b[st.k]; const nx=Number(x), ny=Number(y);
+    const c = (x!==""&&x!=null&&y!==""&&y!=null&&isFinite(nx)&&isFinite(ny))? nx-ny : String(x??"").localeCompare(String(y??""));
+    return c*st.dir; }); }
+  const h = cols.map(c=>`<th class="${c.num?"num":""}" data-k="${c.k}">${esc(c.t)}${st.k===c.k?(st.dir>0?" ▲":" ▼"):""}</th>`).join("");
+  const b = data.map((r,i)=>`<tr class="${opts.onClick?"click":""} ${opts.sel&&opts.sel(r)?"sel":""}" data-i="${rows.indexOf(r)}">`+
+     cols.map(c=>`<td class="${c.num?"num":""}">${c.f? c.f(r[c.k], r) : esc(r[c.k])}</td>`).join("")+"</tr>").join("");
+  el.innerHTML = rows.length? `<table><thead><tr>${h}</tr></thead><tbody>${b}</tbody></table>` : `<div class="note" style="margin:10px">${opts.empty||"Belum ada data."}</div>`;
+  el.querySelectorAll("th").forEach(th=>th.onclick=()=>{ const k=th.dataset.k; el._sort = {k, dir: st.k===k? -st.dir : 1}; table(el, cols, rows, opts); });
+  if(opts.onClick) el.querySelectorAll("tbody tr").forEach(tr=>tr.onclick=()=>opts.onClick(rows[+tr.dataset.i]));
+}
+
+/* grafik batang berkelompok (SVG) */
+function barChart(el, cats, series, opts={}){
+  const W=Math.max(520, cats.length*(series.length*14+26)), H=opts.h||240, L=46, B=36, T=10;
+  const vals = series.flatMap(s=>s.v.filter(v=>v!=null));
+  const neg = vals.length && Math.max(...vals) <= 0;           // mis. LDLJ: semua negatif
+  const max = neg? 0 : (opts.max ?? Math.max(1, ...vals)*1.08);
+  const min = neg? Math.min(...vals)*1.08 : 0, span = (max-min)||1, Yv = v=>T+(H-T-B)*(max-v)/span;
+  const gw=(W-L-10)/Math.max(1,cats.length), bw=Math.min(22,(gw-10)/series.length);
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">`;
+  for(let i=0;i<=4;i++){ const v=min+span*i/4, y=Yv(v); s+=`<line class="axis" x1="${L}" x2="${W-6}" y1="${y}" y2="${y}"/><text x="${L-6}" y="${y+4}" text-anchor="end">${fmt(v, span<5?2:0)}</text>`; }
+  cats.forEach((c,ci)=>{ const x0=L+ci*gw+(gw-bw*series.length)/2;
+    series.forEach((se,si)=>{ const v=se.v[ci]; if(v==null) return; const y0=Yv(0), y1=Yv(v);
+      s+=`<rect x="${x0+si*bw}" y="${Math.min(y0,y1)}" width="${bw-2}" height="${Math.abs(y1-y0)}" rx="2" fill="${se.c}"><title>${esc(se.n)} – ${esc(c)}: ${fmt(v,3)}</title></rect>`; });
+    s+=`<text x="${L+ci*gw+gw/2}" y="${H-B+15}" text-anchor="middle">${esc(c)}</text>`; });
+  if(opts.ylab) s+=`<text x="${L}" y="${H-4}">${esc(opts.ylab)}</text>`;
+  s+="</svg>";
+  el.innerHTML = s + `<div class="legend">${series.map(se=>`<span><i style="background:${se.c}"></i>${esc(se.n)}</span>`).join("")}</div>`;
+}
+function lineChart(el, xs, series, opts={}){
+  const W=560,H=200,L=40,B=26,T=10; const max=opts.max??1, min=opts.min??0;
+  const X=i=>L+(W-L-10)*(xs.length<2?0:i/(xs.length-1)), Y=v=>T+(H-T-B)*(1-(v-min)/(max-min));
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">`;
+  for(let i=0;i<=4;i++){ const v=min+(max-min)*i/4; s+=`<line class="axis" x1="${L}" x2="${W-6}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L-5}" y="${Y(v)+4}" text-anchor="end">${fmt(v,2)}</text>`; }
+  series.forEach(se=>{ const pts=se.v.map((v,i)=>v==null?null:`${X(i)},${Y(v)}`).filter(Boolean).join(" ");
+    s+=`<polyline points="${pts}" fill="none" stroke="${se.c}" stroke-width="2"/>`; });
+  if(opts.mark!=null) s+=`<line x1="${X(opts.mark)}" x2="${X(opts.mark)}" y1="${T}" y2="${H-B}" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="${X(opts.mark)+4}" y="${T+10}">terbaik</text>`;
+  s+=`<text x="${L}" y="${H-6}">epoch 1</text><text x="${W-10}" y="${H-6}" text-anchor="end">epoch ${xs.length}</text></svg>`;
+  el.innerHTML = s + `<div class="legend">${series.map(se=>`<span><i style="background:${se.c}"></i>${esc(se.n)}</span>`).join("")}</div>`;
+}
+function heatmap(cm, labels, title){
+  const n=labels.length, c=66, L=96, T=24; const max=Math.max(1,...cm.flat());
+  let s=`<svg viewBox="0 0 ${L+n*c+10} ${T+n*c+40}" width="100%" style="max-width:${L+n*c+10}px"><text x="${L}" y="14">${esc(title)}</text>`;
+  cm.forEach((row,i)=>{ s+=`<text x="${L-6}" y="${T+i*c+c/2+4}" text-anchor="end">${esc(labels[i])}</text>`;
+    row.forEach((v,j)=>{ const a=v/max; const diag=i===j;
+      s+=`<rect x="${L+j*c}" y="${T+i*c}" width="${c-2}" height="${c-2}" rx="3" fill="${diag?"var(--ok)":"var(--bad)"}" fill-opacity="${0.08+0.85*a}"><title>aktual ${labels[i]} → prediksi ${labels[j]}: ${v}</title></rect>
+            <text x="${L+j*c+c/2-1}" y="${T+i*c+c/2+4}" text-anchor="middle" style="fill:var(--text);font-weight:600">${v}</text>`; }); });
+  labels.forEach((l,j)=>s+=`<text x="${L+j*c+c/2}" y="${T+n*c+14}" text-anchor="middle">${esc(l)}</text>`);
+  s+=`<text x="${L+n*c/2}" y="${T+n*c+32}" text-anchor="middle">prediksi →</text></svg>`;
+  return s;
+}
+
+/* navigasi */
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.page));
+function go(p){ state.page=p; document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.page===p));
+  document.querySelectorAll("main>section").forEach(s=>s.classList.toggle("hidden", s.id!=="p-"+p));
+  ({ringkasan:loadOverview, tahap1:loadS1, dataset:loadDs, model:loadModels, tahap2:loadS2, ekspor:loadEx})[p]().catch(e=>toast(e.message)); }
+
+/* RINGKASAN */
+async function loadOverview(){
+  const o = await api("/api/overview");
+  $("#ov-root").textContent = o.data_root; $("#foot").textContent = o.app_version;
+  $("#nb1").textContent = o.stage1.participants||""; $("#nb2").textContent = o.stage2.participants||"";
+  $("#nbd").textContent = o.dataset.built? (o.dataset.split_ok? "split":"dataset") : ""; $("#nbm").textContent = o.models.runs||"";
+  const card=(k,v,d)=>`<div class="card stat"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+  $("#ov-cards").innerHTML =
+    card("Tahap 1", o.stage1.participants+" pasien", `${o.stage1.accepted} percobaan diterima · ${o.stage1.sessions} sesi`+(o.stage1.uji_sessions?` (${o.stage1.uji_sessions} uji coba)`:"")) +
+    card("Dataset", o.dataset.built? fmt(o.dataset.n_records)+" record" : "belum dibangun", o.dataset.built? `${o.dataset.n_participants} pasien · split ${o.dataset.split_ok?"tersimpan":"belum"}` : "bangun di menu Dataset") +
+    card("Model", o.models.runs+" run fine tuning", `${o.models.evaluated} sudah dievaluasi`) +
+    card("Tahap 2", o.stage2.participants+" pasien", `${o.stage2.levels} level dimainkan · ${o.stage2.sessions} sesi`);
+  const st=[
+    ["Akuisisi Tahap 1", o.stage1.participants>0, `${o.stage1.participants} dari 15 pasien`],
+    ["Bangun dataset (5 FPS, QC, 76 fitur)", o.dataset.built, o.dataset.built? fmt(o.dataset.n_records)+" record lolos QC" : "menu Dataset & Split"],
+    ["Simpan patient-wise split 9/3/3", o.dataset.split_ok, o.dataset.split_ok? "tersimpan di split.json" : "menu Dataset & Split"],
+    ["Fine tuning GRU", o.models.runs>0, "menu Model"],
+    ["Evaluasi pretrained vs fine tuning (data test)", o.models.evaluated>0, "menu Model"],
+    ["Pengujian exergame Tahap 2", o.stage2.participants>0, `${o.stage2.participants} pasien`],
+    ["Motion Stability Analysis", o.msa.computed, o.msa.computed? "hasil di data/msa" : "menu Tahap 2 → Hitung MSA"]];
+  let now=false;
+  $("#ov-steps").innerHTML = st.map((x,i)=>{ let cls=x[1]?"done":""; if(!x[1]&&!now){cls="now";now=true;}
+    return `<li class="${cls}"><span class="dot">${x[1]?"✓":i+1}</span><div><div class="t">${x[0]}</div><div class="s">${x[2]}</div></div></li>`; }).join("");
+}
+
+/* TAHAP 1 */
+async function loadS1(){
+  state.s1 = await api("/api/stage1"); renderS1();
+}
+function renderS1(){
+  const show=$("#s1-uji").checked; const rows=state.s1.sessions.filter(s=>show||!s.uji);
+  table($("#s1-table"), [
+    {k:"participant",t:"Kode"},{k:"session_id",t:"Sesi"},{k:"hand_side",t:"Sisi paretik"},{k:"started_at",t:"Mulai",f:v=>esc((v||"").replace("T"," "))},
+    {k:"n_accepted",t:"Diterima",num:1,f:v=>`${v} / 20`},...GL.map(g=>({k:"diterima_"+g,t:g,num:1})),
+    {k:"n_redo",t:"Diulang",num:1},{k:"n_skipped",t:"Dilewati",num:1},
+    {k:"mean_detection_rate",t:"Deteksi",num:1,f:v=>v==null?"–":(v<0.8?pill(pct(v),"warn"):pct(v))},
+    {k:"end_reason",t:"Status",f:(v,r)=>r.uji?pill("uji coba","mut"):esc(v||"–")}],
+    rows, {onClick:r=>openS1(r.session_id), sel:r=>r.session_id===state.s1sel, empty:"Belum ada sesi Tahap 1 di folder data/stage1."});
+}
+$("#s1-uji").onchange=renderS1;
+async function openS1(id){
+  state.s1sel=id; renderS1();
+  const d = await api("/api/stage1/session?id="+encodeURIComponent(id));
+  $("#s1-detail").classList.remove("hidden"); $("#s1-hand").classList.add("hidden");
+  $("#s1-title").textContent = `${d.meta.participant} · ${d.meta.session_id}`;
+  const cam=d.meta.camera_actual||{}; $("#s1-meta").textContent = `sisi ${d.meta.hand_side} · kamera ${cam.width||"?"}x${cam.height||"?"} @ ${cam.fps||"?"} FPS · pose ${d.meta.protocol?.hold_seconds??2} s`;
+  table($("#s1-trials"), [
+    {k:"attempt_id",t:"Percobaan"},{k:"gesture",t:"Gestur"},{k:"repetition",t:"Ulangan",num:1},
+    {k:"decision",t:"Keputusan",f:v=>pill(v, v==="accepted"?"ok":v==="redo"?"warn":"mut")},{k:"gesture_form",t:"Bentuk"},
+    {k:"n_frames",t:"Frame",num:1},{k:"detection_rate",t:"Deteksi",num:1,f:v=>Number(v)<0.8?pill(pct(Number(v)),"warn"):pct(Number(v))},
+    {k:"effective_fps",t:"FPS",num:1,f:v=>fmt(v,1)},{k:"handedness",t:"Handedness"},{k:"note",t:"Catatan"}],
+    d.trials, {onClick:t=>openTrial(id,t.attempt_id)});
+}
+async function openTrial(id, att){
+  const d = await api(`/api/stage1/trial?id=${encodeURIComponent(id)}&attempt=${encodeURIComponent(att)}`);
+  $("#s1-hand").classList.remove("hidden"); $("#hand-title").textContent = "Bentuk tangan · "+att;
+  const fr=d.frames, sl=$("#hand-slider"); sl.max=fr.length-1; sl.value=fr.findIndex(f=>f.sampled===0)>=0? fr.findIndex(f=>f.sampled===0):0;
+  const draw=()=>{ const f=fr[+sl.value]; drawHand($("#hand-canvas"), f.lm);
+    $("#hand-info").innerHTML = `t = ${fmt(f.t,2)} s · ${f.sampled!=null? pill("sampel #"+(f.sampled+1),"ok") : "bukan sampel"} · ${f.qc==="ok"?"lolos":pill(f.qc==="not_detected"?"tidak terdeteksi":f.qc,"bad")}`; };
+  sl.oninput=draw; draw();
+  const W=600,H=46, maxT=Math.max(...fr.map(f=>f.t))||2;
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%"><line class="axis" x1="10" x2="${W-10}" y1="22" y2="22"/>`;
+  fr.forEach(f=>{ const x=10+(W-20)*f.t/maxT; s+= f.sampled!=null? `<circle cx="${x}" cy="22" r="5" fill="${f.qc==="ok"?"var(--bad)":"var(--muted)"}"/>` : `<line x1="${x}" x2="${x}" y1="17" y2="27" stroke="${f.lm?"var(--muted)":"var(--warn)"}"/>`; });
+  s+=`<text x="10" y="44">0 s</text><text x="${W-10}" y="44" text-anchor="end">${fmt(maxT,1)} s</text></svg>`;
+  $("#hand-strip").innerHTML=s;
+}
+const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+function drawHand(cv, lm){
+  const ctx=cv.getContext("2d"), W=cv.width; ctx.clearRect(0,0,W,W);
+  if(!lm){ ctx.fillStyle=getComputedStyle(document.body).getPropertyValue("--muted"); ctx.font="24px sans-serif"; ctx.textAlign="center"; ctx.fillText("tangan tidak terdeteksi",W/2,W/2); return; }
+  const xs=lm.map(p=>p[0]), ys=lm.map(p=>p[1]); const cx=(Math.min(...xs)+Math.max(...xs))/2, cy=(Math.min(...ys)+Math.max(...ys))/2;
+  const sc=0.75*W/Math.max(Math.max(...xs)-Math.min(...xs), Math.max(...ys)-Math.min(...ys), 1e-6);
+  const P=p=>[W/2+(p[0]-cx)*sc, W/2+(p[1]-cy)*sc];
+  const css=getComputedStyle(document.body); ctx.lineWidth=5; ctx.strokeStyle=css.getPropertyValue("--c1"); ctx.lineCap="round";
+  BONES.forEach(([a,b])=>{ const A=P(lm[a]),B=P(lm[b]); ctx.beginPath(); ctx.moveTo(...A); ctx.lineTo(...B); ctx.stroke(); });
+  lm.forEach((p,i)=>{ const [x,y]=P(p); ctx.beginPath(); ctx.arc(x,y,i===0?9:6,0,7); ctx.fillStyle= i===0? css.getPropertyValue("--c2") : css.getPropertyValue("--text"); ctx.fill(); });
+}
+
+/* DATASET */
+async function loadDs(){
+  const d = await api("/api/dataset"); state.ds=d;
+  $("#ds-body").classList.toggle("hidden", !d.built);
+  if(!d.built){ $("#ds-when").textContent="Belum dibangun."; $("#ds-warn").innerHTML=""; return; }
+  const i=d.info; $("#ds-when").textContent = "Dibangun "+(i.created_at||"").replace("T"," ");
+  $("#ds-warn").innerHTML = (i.warnings||[]).length? `<div class="note warn">${i.warnings.slice(0,8).map(esc).join("<br>")}${i.warnings.length>8?`<br>… dan ${i.warnings.length-8} lainnya`:""}</div>` : "";
+  const card=(k,v,dd)=>`<div class="card stat"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${dd}</div></div>`;
+  $("#ds-cards").innerHTML = card("Pasien", i.n_participants, (i.participants||[]).join(", ")) +
+    card("Percobaan diterima", i.n_trials_accepted, `estimasi proposal 20 per pasien`) +
+    card("Record lolos QC", fmt(i.n_records), `${fmt(i.n_frames_sampled)} frame tersampel · ${fmt(i.n_excluded_qc)} dikeluarkan`) +
+    card("Per gestur", "", GL.map(g=>`${g}: ${fmt(i.records_per_gesture[g])}`).join("<br>"));
+  const qs=d.qc_summary;
+  barChart($("#ds-chart"), qs.map(r=>r.participant), GL.map((g,k)=>({n:g, c:COLORS[k], v:qs.map(r=>Number(r["records_"+g]))})), {ylab:"record"});
+  table($("#ds-qc"), [{k:"participant",t:"Kode"},{k:"trials_accepted",t:"Percobaan",num:1},...GL.map(g=>({k:"records_"+g,t:g,num:1})),
+    {k:"records_total",t:"Total record",num:1,f:v=>`<b>${v}</b>`},{k:"frames_sampled",t:"Tersampel",num:1},{k:"frames_excluded",t:"Dikeluarkan",num:1,f:v=>Number(v)>0?pill(v,"warn"):v},
+    {k:"trials_sebagian",t:"Bentuk sebagian",num:1}], qs);
+  state.split = d.split? JSON.parse(JSON.stringify(d.split)) : null;
+  if(!state.split){ state.split={method:"manual", groups:{train:[...i.participants], val:[], test:[]}}; }
+  renderSplit();
+}
+function renderSplit(){
+  const g=state.split.groups, names={train:"Training",val:"Validation",test:"Testing"}, fun={train:"fine tuning",val:"pemilihan model terbaik",test:"evaluasi akhir saja"};
+  const side={}; (state.ds.qc_summary||[]).forEach(r=>side[r.participant]=r);
+  $("#sp-cols").innerHTML = ["train","val","test"].map(k=>`<div class="card"><div class="row"><b>${names[k]}</b><span class="sp"></span><span class="pill mut">${(g[k]||[]).length} pasien</span></div>
+    <div class="muted" style="font-size:12px;margin:2px 0 8px">${fun[k]}</div>
+    <div class="chips">${(g[k]||[]).map(p=>`<span class="chip">${esc(p)} <span class="muted">${side[p]?side[p].records_total:""}</span>
+      <select data-p="${esc(p)}">${["train","val","test"].map(o=>`<option value="${o}" ${o===k?"selected":""}>${o}</option>`).join("")}</select></span>`).join("")}</div></div>`).join("");
+  $("#sp-cols").querySelectorAll("select").forEach(s=>s.onchange=()=>{ const p=s.dataset.p; ["train","val","test"].forEach(k=>g[k]=(g[k]||[]).filter(x=>x!==p)); g[s.value].push(p); g[s.value].sort(); state.split.method="manual"; state.split.seed=null; renderSplit(); });
+  const saved=state.ds.split, same= saved && JSON.stringify(saved.groups)===JSON.stringify(g);
+  const probs=state.ds.split_problems||[];
+  $("#sp-msg").innerHTML = same? (probs.length? `<div class="note bad">${probs.map(esc).join("<br>")}</div>` : `<div class="note ok">Pembagian tersimpan (${esc(saved.method)}${saved.seed!=null?", seed "+saved.seed:""}, ${esc((saved.saved_at||"").replace("T"," "))}).</div>`)
+    : `<div class="note warn">Ada perubahan yang belum disimpan.</div>`;
+  const all=["train","val","test"].reduce((a,k)=>a+(g[k]||[]).length,0), nv=Math.round(all*0.2), nt=Math.round(all*0.2), nr=all-nv-nt;
+  if(all && ((g.train||[]).length!==nr || (g.val||[]).length!==nv || (g.test||[]).length!==nt))
+    $("#sp-msg").innerHTML += `<div class="note warn mt">Proporsi ${(g.train||[]).length}/${(g.val||[]).length}/${(g.test||[]).length} berbeda dari 60:20:20 (seharusnya ${nr}/${nv}/${nt} untuk ${all} pasien, Tabel 3.7).</div>`;
+  const st=state.ds.split_table;
+  if(same && st) table($("#sp-table"), [{k:"kelompok",t:"Kelompok"},{k:"pasien",t:"Pasien",num:1},{k:"kode",t:"Kode"},{k:"records",t:"Record",num:1},...GL.map(x=>({k:x,t:x,num:1})),{k:"sisi_kiri",t:"Sisi kiri",num:1},{k:"sisi_kanan",t:"Sisi kanan",num:1}], st);
+  else $("#sp-table").innerHTML="";
+}
+$("#ds-build").onclick=async()=>{ const b=$("#ds-build"); b.disabled=true; b.textContent="Memproses…";
+  try{ const r=await api("/api/dataset/build",{include_p99:$("#ds-p99").checked}); toast(`Dataset dibangun: ${r.n_records} record dari ${r.n_participants} pasien`); await loadDs(); }
+  catch(e){ toast(e.message);} finally{ b.disabled=false; b.textContent="Bangun / perbarui dataset"; } };
+$("#sp-random").onclick=async()=>{ try{ state.split=await api("/api/split/random",{seed:+$("#sp-seed").value}); renderSplit(); toast("Pembagian acak dibuat. Klik Simpan untuk memakainya."); }catch(e){toast(e.message);} };
+$("#sp-save").onclick=async()=>{ try{ await api("/api/split/save", state.split); toast("Pembagian pasien disimpan"); await loadDs(); }catch(e){ toast("Tidak tersimpan: "+e.message);} };
+
+/* MODEL */
+async function loadModels(){
+  const d=await api("/api/models"); state.models=d;
+  const src=$("#ft-source"); if(!src.options.length){ src.innerHTML = d.baselines.map(b=>`<option ${b.endsWith("311025_GRU_3.keras")?"selected":""}>${esc(b)}</option>`).join("") || `<option value="">model/GRU/311025_GRU_3.keras</option>`; }
+  renderJob(d.job);
+  $("#runs").innerHTML = d.runs.length? "" : `<div class="note">Belum ada run fine tuning.</div>`;
+  d.runs.forEach(run=>{
+    const c=run.config||{}, r=c.result||{}, el=document.createElement("div"); el.className="card mt";
+    const h=run.history||[];
+    el.innerHTML = `<div class="row"><h3 style="margin:0">${run.run_id}</h3>${run.complete?"":pill("belum selesai","warn")}<span class="sp"></span>
+      ${run.has_model? `<button class="btn ${run.evaluation?"":"primary"} sm" data-eval="${run.run_id}">${run.evaluation?"Evaluasi ulang":"Evaluasi pada data test"}</button>`:""}</div>
+      ${run.complete? `<div class="kv mt"><b>Val accuracy</b><span>${pct(r.val_accuracy_before)} sebelum → <b style="color:var(--ok)">${pct(r.best_val_accuracy)}</b> (epoch ${r.best_epoch} dari ${r.epochs_run})</span>
+      <b>Data</b><span>train ${c.data.train_patients} pasien (${c.data.train_records} record → ${c.data.train_records_after_aug} setelah augmentasi ${esc(c.augmentation.mode)}) · val ${c.data.val_patients} pasien (${c.data.val_records} record)</span>
+      <b>Pengaturan</b><span>lr ${c.hyperparameters.lr} · batch ${c.hyperparameters.batch_size} · patience ${c.hyperparameters.early_stopping_patience} · seed ${c.hyperparameters.seed}</span>
+      <b>Lapisan</b><span>${(c.freeze.layers||[]).filter(l=>l.class!=="Dropout").map(l=>`${l.class} ${l.units} ${l.trainable?"":"(beku)"}`).join(" → ")}</span></div>` : ""}
+      ${run.complete && d.current_split && JSON.stringify(c.split.groups)!==JSON.stringify(d.current_split)? `<div class="note warn mt">Run ini dilatih dengan pembagian pasien yang berbeda dari split.json sekarang (test: ${esc(c.split.groups.test.join(", "))}). Evaluasi tetap memakai pembagian saat training.</div>`:""}
+      <div class="grid g2 mt"><div class="hc"></div><div class="hl"></div></div><div class="ev"></div>`;
+    $("#runs").appendChild(el);
+    if(h.length){ const xs=h.map(x=>+x.epoch+1);
+      lineChart(el.querySelector(".hc"), xs, [{n:"accuracy train",c:"var(--c2)",v:h.map(x=>+x.accuracy)},{n:"accuracy val",c:"var(--c1)",v:h.map(x=>+x.val_accuracy)}], {mark:(r.best_epoch||1)-1});
+      const lmax=Math.max(...h.flatMap(x=>[+x.loss,+x.val_loss]));
+      lineChart(el.querySelector(".hl"), xs, [{n:"loss train",c:"var(--c2)",v:h.map(x=>+x.loss)},{n:"loss val",c:"var(--c1)",v:h.map(x=>+x.val_loss)}], {max:lmax*1.05, mark:(r.best_epoch||1)-1}); }
+    if(run.evaluation) renderEval(el.querySelector(".ev"), run.evaluation);
+  });
+  document.querySelectorAll("[data-eval]").forEach(b=>b.onclick=async()=>{ try{ renderJob(await api("/api/job/evaluate",{run_id:b.dataset.eval, baseline:$("#ft-source").value})); pollJob(); }catch(e){toast(e.message);} });
+}
+function renderEval(el, ev){
+  const ms=ev.models, lab=ms[0].labels;
+  let h=`<h3 class="mt">Evaluasi pada data test · ${ev.test_patients.join(", ")} · ${ev.n_test_records} record</h3>
+   <div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Model</th><th class="num">Accuracy</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th></tr></thead><tbody>
+   ${ms.map(m=>`<tr><td>${m.model==="pretrained"?"GRU pretrained":"GRU fine tuning"}</td><td class="num">${pct(m.accuracy)}</td><td class="num">${pct(m.precision_weighted)}</td><td class="num">${pct(m.recall_weighted)}</td><td class="num">${pct(m.f1_weighted)}</td></tr>`).join("")}
+   </tbody></table></div><div class="muted" style="font-size:12px;margin-top:4px">Precision, recall, dan F1: weighted average (Pers. 2.21).</div>
+   <div class="grid g2 mt">${ms.map(m=>`<div>${heatmap(m.confusion_matrix, lab, (m.model==="pretrained"?"Pretrained":"Fine tuning")+" · baris = aktual")}</div>`).join("")}</div>
+   <div class="grid g2 mt"><div class="pc"></div><div class="pp"></div></div>`;
+  el.innerHTML=h;
+  barChart(el.querySelector(".pc"), lab, ms.map((m,k)=>({n:(m.model==="pretrained"?"pretrained":"fine tuning")+" F1", c:k?"var(--c3)":"var(--c2)", v:lab.map(l=>m.per_class[l].f1)})), {max:1, ylab:"F1 per kelas"});
+  const ps=Object.keys(ms[0].per_patient);
+  barChart(el.querySelector(".pp"), ps, ms.map((m,k)=>({n:(m.model==="pretrained"?"pretrained":"fine tuning"), c:k?"var(--c3)":"var(--c2)", v:ps.map(p=>m.per_patient[p].accuracy)})), {max:1, ylab:"akurasi per pasien"});
+}
+function renderJob(job){
+  const log=$("#job-log"), st=$("#job-status"), stop=$("#job-stop");
+  if(!job){ log.classList.add("hidden"); st.textContent=""; stop.classList.add("hidden"); $("#ft-start").disabled=false; return; }
+  log.classList.remove("hidden"); log.textContent = job.lines.join("\n"); log.scrollTop=log.scrollHeight;
+  const run = job.status==="berjalan";
+  st.innerHTML = `${job.kind==="finetune"?"Fine tuning":"Evaluasi"}: ${pill(job.status, run?"warn":job.status==="selesai"?"ok":"bad")}`;
+  stop.classList.toggle("hidden", !run); $("#ft-start").disabled=run;
+}
+function pollJob(){ clearInterval(state.jobTimer); state.jobTimer=setInterval(async()=>{ const j=await api("/api/job").catch(()=>null); renderJob(j);
+  if(!j||j.status!=="berjalan"){ clearInterval(state.jobTimer); if(state.page==="model") loadModels(); if(j&&j.status==="selesai") toast("Proses selesai"); } },1000); }
+$("#ft-start").onclick=async()=>{ try{ renderJob(await api("/api/job/finetune",{source:$("#ft-source").value, lr:$("#ft-lr").value, batch_size:$("#ft-batch").value, epochs:$("#ft-epochs").value, patience:$("#ft-pat").value, seed:$("#ft-seed").value, aug_mode:$("#ft-aug").value, aug_copies:$("#ft-copies").value})); pollJob(); }catch(e){toast(e.message);} };
+$("#job-stop").onclick=async()=>{ renderJob(await api("/api/job/stop",{})); };
+
+/* TAHAP 2 */
+async function loadS2(){ state.s2=await api("/api/stage2?uji="+($("#s2-uji").checked?1:0)); state.msa=await api("/api/msa");
+  const ps=[...new Set(state.s2.sessions.filter(s=>$("#s2-uji").checked||!s.uji).map(s=>s.participant))].sort(); const cur=$("#s2-p").value;
+  $("#s2-p").innerHTML = `<option value="">semua</option>`+ps.map(p=>`<option ${p===cur?"selected":""}>${p}</option>`).join(""); renderS2(); }
+function renderS2(){
+  const d=state.s2, P=$("#s2-p").value, C=$("#s2-c").value, U=$("#s2-uji").checked;
+  const lv=d.levels.filter(r=>(U||!r.uji)&&(!P||r.participant===P)&&(!C||r.hand_condition===C));
+  const ss=d.sessions.filter(s=>(U||!s.uji)&&(!P||s.participant===P)&&(!C||s.hand_condition===C));
+  const comp=lv.filter(r=>r.status==="completed").length;
+  const la=Math.max(0,...ss.map(s=>s.level_achievement||0));
+  const card=(k,v,dd)=>`<div class="card stat"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${dd}</div></div>`;
+  $("#s2-cards").innerHTML = card("Level dimainkan", lv.length, `${ss.length} sesi`) + card("Completed", comp, lv.length? pct(comp/lv.length)+" dari level dimainkan":"") +
+    card("Rata-rata HCR", lv.length? fmt(lv.reduce((a,r)=>a+(r.hcr_percent||0),0)/lv.length,1)+"%" : "–", "Pers. 2.23") + card("Level Achievement", P? la : "–", P? "level tertinggi yang completed" : "pilih satu partisipan");
+  const MV=$("#s2-metric").value, isMsa=MV.startsWith("msa:"), M=MV.replace("msa:","");
+  const src = isMsa? ((state.msa&&state.msa.computed)? state.msa.compare : []) : d.compare;
+  const cmp=src.filter(r=>!P||r.participant===P);
+  if(isMsa && !(state.msa&&state.msa.computed)) { $("#s2-chart").innerHTML=`<div class="note">MSA belum dihitung. Klik "Hitung / perbarui MSA" di bawah.</div>`; }
+  else { const cats=cmp.map(r=>(P?"":r.participant+" ")+"L"+r.level);
+  barChart($("#s2-chart"), cats, [{n:"paretik",c:"var(--c2)",v:cmp.map(r=>r[M+"_paretik"])},{n:"nonparetik",c:"var(--c1)",v:cmp.map(r=>r[M+"_nonparetik"])}],
+    {max: M==="hcr_percent"?100 : M==="detection_rate"?1 : undefined, ylab:$("#s2-metric").selectedOptions[0].text}); }
+  renderMsa(P, C, U);
+  table($("#s2-levels"), [{k:"participant",t:"Kode"},{k:"hand_condition",t:"Tangan"},{k:"level",t:"Level",num:1},{k:"attempt",t:"Percobaan",num:1},
+    {k:"status",t:"Status",f:statusPill},{k:"completion_time_s",t:"Waktu (s)",num:1,f:v=>fmt(v,1)},{k:"time_limit_s",t:"Batas (s)",num:1},
+    {k:"hearts_collected",t:"Heart",num:1,f:(v,r)=>`${v}/${r.hearts_target}`},{k:"hcr_percent",t:"HCR %",num:1,f:v=>fmt(v,1)},
+    {k:"confirmed_gestures",t:"Gestur",num:1},{k:"dwell_resets",t:"Dwell reset",num:1},{k:"mean_dwell_s",t:"Dwell rata2",num:1,f:v=>fmt(v,2)},
+    {k:"detection_rate",t:"Deteksi",num:1,f:v=>v==null?"–":pct(v)},{k:"ended_by",t:"Berakhir"},{k:"keluhan",t:"Keluhan"},{k:"catatan",t:"Catatan"},{k:"session_id",t:"Sesi"}], lv,
+    {empty:"Belum ada data Tahap 2 di folder data/stage2."});
+  table($("#s2-sessions"), [{k:"participant",t:"Kode"},{k:"hand_condition",t:"Tangan"},{k:"hand_side",t:"Sisi"},{k:"started_at",t:"Mulai",f:v=>esc((v||"").replace("T"," "))},
+    {k:"levels_played",t:"Level",num:1},{k:"level_achievement",t:"Level Achievement",num:1},{k:"practice_passed",t:"Latihan lulus",num:1,f:v=>v==null?"–":v+"/4"},
+    {k:"rest_count",t:"Jeda",num:1},{k:"end_reason",t:"Penghentian"},{k:"uji",t:"",f:v=>v?pill("uji coba","mut"):""},{k:"session_id",t:"Sesi"}], ss);
+}
+function renderMsa(P, C, U){
+  const m=state.msa;
+  if(!m || !m.computed){ $("#msa-when").textContent="Belum dihitung."; $("#msa-msg").innerHTML=""; $("#msa-table").innerHTML=""; return; }
+  const i=m.info; $("#msa-when").textContent="Dihitung "+(i.created_at||"").replace("T"," ");
+  const ex=Object.entries(i.excluded_transitions||{}).map(([k,v])=>`${k} ${v}`).join(", ");
+  $("#msa-msg").innerHTML = (m.stale? `<div class="note warn">Ada sesi Tahap 2 yang lebih baru dari hasil MSA. Klik Hitung / perbarui MSA.</div>`:"") +
+    `<div class="note">${i.n_sessions} sesi · ${i.n_levels} level · ${i.n_hold_episodes} episode pemertahanan · ${i.n_transitions_valid} dari ${i.n_transitions} segmen transisi valid untuk LDLJ${ex? " (tidak dihitung: "+esc(ex)+")":""}${i.include_uji?" · termasuk uji coba":""}</div>`;
+  const rows=m.levels.filter(r=>(!P||r.participant===P)&&(!C||r.hand_condition===C));
+  table($("#msa-table"), [{k:"participant",t:"Kode"},{k:"hand_condition",t:"Tangan"},{k:"level",t:"Level",num:1},{k:"attempt",t:"Perc.",num:1},
+    {k:"ts_ldlj_mean",t:"LDLJ rata2",num:1,f:v=>fmt(v,2)},{k:"ts_ldlj_median",t:"LDLJ median",num:1,f:v=>fmt(v,2)},{k:"ts_n_valid",t:"Transisi",num:1,f:(v,r)=>`${v}/${(r.ts_n_valid||0)+(r.ts_n_excluded||0)}`},
+    {k:"pc_mean",t:"PC",num:1,f:v=>fmt(v,4)},{k:"dwell_mean_s",t:"Dwell rata2 (s)",num:1,f:v=>fmt(v,2)},{k:"dwell_max_hold_s",t:"Tahan maks (s)",num:1,f:v=>fmt(v,2)},
+    {k:"dwell_resets",t:"Dwell reset",num:1},{k:"ci_count",t:"CI",num:1},{k:"ci_per_min",t:"CI/menit",num:1,f:v=>fmt(v,2)},
+    {k:"status",t:"Status",f:statusPill},{k:"session_id",t:"Sesi"}], rows, {empty:"Tidak ada level untuk filter ini."});
+}
+$("#msa-run").onclick=async()=>{ const b=$("#msa-run"); b.disabled=true; b.textContent="Menghitung…";
+  try{ const r=await api("/api/msa/run",{include_uji:$("#s2-uji").checked}); toast(`MSA selesai: ${r.n_levels} level, ${r.n_transitions_valid} transisi valid`); await loadS2(); }
+  catch(e){ toast(e.message); } finally{ b.disabled=false; b.textContent="Hitung / perbarui MSA"; } };
+["#s2-p","#s2-c","#s2-metric"].forEach(s=>$(s).onchange=renderS2); $("#s2-uji").onchange=loadS2;
+
+/* EKSPOR */
+async function loadEx(){
+  const ex=await api("/api/exports"); const u=()=>$("#ex-uji").checked?"?uji=1":"";
+  $("#ex-list").innerHTML = `<table><thead><tr><th>Tabel</th><th></th></tr></thead><tbody>${Object.entries(ex).map(([k,v])=>`<tr><td>${esc(v)}<div class="muted" style="font-size:12px">${k}</div></td>
+     <td style="text-align:right"><a class="btn sm" data-x="${k}.csv">CSV</a> <a class="btn sm" data-x="${k}.xlsx">Excel</a></td></tr>`).join("")}</tbody></table>`;
+  $("#ex-list").querySelectorAll("[data-x]").forEach(a=>a.onclick=()=>{ location.href="/api/export/"+a.dataset.x+u(); });
+  $("#ex-all").onclick=()=>{ location.href="/api/export/semua.xlsx"+u(); };
+}
+
+go("ringkasan");
+api("/api/job").then(j=>{ if(j&&j.status==="berjalan") pollJob(); }).catch(()=>{});
+</script>
+</body>
+</html>

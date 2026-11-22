@@ -2,10 +2,23 @@
 
 import pygame
 import os
-from settings import * 
+from settings import *
+from gesture_pipeline import GESTURE_LABELS, GESTURE_TO_DIRECTION
+
+GLIDE_MS = 280      # lama animasi satu langkah gestur
+
+# Arah (Tabel 3.8) -> (dx, dy, status animasi)
+DIRECTION_VECTORS = {
+    "atas": (0, -1, "up"),
+    "bawah": (0, 1, "down"),
+    "kanan": (1, 0, "right"),
+    "kiri": (-1, 0, "left"),
+}
+
 
 class Player(pygame.sprite.Sprite):
-    def __init__(self, pos, groups, obstacle_sprites, camera_input=None, map_width=None, map_height=None):
+    def __init__(self, pos, groups, obstacle_sprites, camera_input=None, map_width=None, map_height=None,
+                 allow_keyboard=False):
         super().__init__(groups)
         try:
             self.image = pygame.image.load('graphics/player/down_idle/idle_down.png').convert_alpha()
@@ -13,15 +26,10 @@ class Player(pygame.sprite.Sprite):
             print(f"Error loading player image: {e}. Creating placeholder.")
             self.image = pygame.Surface((TILESIZE, TILESIZE))
             self.image.fill((0, 0, 255)) # Blue placeholder
-            
-        self.rect = self.image.get_rect(center=pos) 
-        self.hitbox = self.rect.inflate(0, -10) 
-        self.hitbox.center = self.rect.center
 
-        self.gesture_start_time = None
-        self.gesture_hold_duration = 200  # ms, durasi minimum gesture
-        self.current_gesture = None
-        self.gesture_threshold = 0.25  # threshold grabbing, bisa kalibrasi
+        self.rect = self.image.get_rect(center=pos)
+        self.hitbox = self.rect.inflate(0, -10)
+        self.hitbox.center = self.rect.center
 
         # Tile-based Movement
         self.tile_size = TILESIZE
@@ -32,8 +40,9 @@ class Player(pygame.sprite.Sprite):
         self.inventory = {'heart': 0}
 
         # Gesture Control Toggle
-        self.control_with_gesture = True 
-        self.g_key_was_pressed = False
+        self.control_with_gesture = True
+        # Keyboard hanya untuk debugging (temuan T4: baseline tetap menerima keyboard saat mode gestur)
+        self.allow_keyboard = allow_keyboard
 
         # Status
         self.status = 'down_idle'
@@ -41,7 +50,6 @@ class Player(pygame.sprite.Sprite):
         # Animation
         self.frame_index = 0
         self.animation_speed = 0.15
-        self.moving_animation_until = 0
 
         # Animations dictionary
         self.animations = {
@@ -63,9 +71,16 @@ class Player(pygame.sprite.Sprite):
         self.map_width = map_width
         self.map_height = map_height
 
+        # Jejak langkah gestur untuk log sesi (tahap B)
+        self.last_move = None
+        # Animasi langkah gestur (baseline memindahkan karakter seketika -> terlihat patah-patah)
+        self._glide = None          # (start_center, target_center, start_ms)
+
     def input(self):
+        if self.control_with_gesture and not self.allow_keyboard:
+            return
         keys = pygame.key.get_pressed()
-        if self.moving:  
+        if self.moving:
             return  # jangan ambil input kalau sedang bergerak ke target
 
         if keys[pygame.K_UP] or keys[pygame.K_w]:
@@ -96,7 +111,8 @@ class Player(pygame.sprite.Sprite):
         )
 
     def smooth_move(self):
-        if not self.moving:
+        """Gerak keyboard (debug). Langkah gestur memakai glide()."""
+        if not self.moving or self._glide is not None or self.target_pos is None:
             return
 
         move_x = self.direction.x * self.speed
@@ -114,7 +130,7 @@ class Player(pygame.sprite.Sprite):
         self.rect.centerx += move_x
         self.rect.centery += move_y
 
-       # --- Batas map ---
+        # --- Batas map ---
         if self.rect.left < 0:
             self.rect.left = 0
         if self.rect.right > self.map_width:
@@ -138,7 +154,7 @@ class Player(pygame.sprite.Sprite):
         # buang "_idle" dulu
         base = self.status.replace("_idle", "")
 
-        # saat bergerak → animasi jalan
+        # saat bergerak -> animasi jalan
         if self.moving:
             new_status = base
         else:
@@ -153,44 +169,72 @@ class Player(pygame.sprite.Sprite):
 
     def execute_gesture_move(self, action_label):
         """
-        Executes a move based on a confirmed gesture action.
-        This bypasses the standard move cooldown, as the dwell time is the cooldown.
+        Satu gestur terkonfirmasi = satu langkah satu tile.
+        action_label: indeks kelas model (0 palm, 1 fist, 2 grabbing, 3 thumb_index).
+        Arah mengikuti Tabel 3.8 (palm atas, fist bawah, grabbing kanan, thumb_index kiri).
+        Mengembalikan True bila karakter berpindah, False bila terhalang.
         """
         if not self.control_with_gesture:
-            return
+            return False
+        try:
+            gesture = GESTURE_LABELS[int(action_label)]
+        except (IndexError, TypeError, ValueError):
+            print(f"[WARN] Label gestur tidak dikenal: {action_label}")
+            return False
 
-        move_dx_tile, move_dy_tile = 0, 0
-        if action_label == 0: # Up
-            move_dy_tile = -1; self.status = 'up'
-        elif action_label == 1: # Down
-            move_dy_tile = 1; self.status = 'down'
-        elif action_label == 2: # Right
-            move_dx_tile = 1; self.status = 'right'
-        elif action_label == 3: # Left
-            move_dx_tile = -1; self.status = 'left'
-
-        if move_dx_tile != 0 or move_dy_tile != 0:
-            self.move_tile(move_dx_tile, move_dy_tile)
+        direction = GESTURE_TO_DIRECTION[gesture]
+        dx, dy, status = DIRECTION_VECTORS[direction]
+        self.finish_glide()                     # langkah sebelumnya selesai dulu
+        self.status = status
+        moved = self.move_tile(dx, dy)
+        target = self._glide[1] if self._glide else self.rect.center
+        self.last_move = {"gesture": gesture, "direction": direction, "moved": moved,
+                          "pos": (int(target[0]), int(target[1]))}
+        return moved
 
     def move_tile(self, dx_tile, dy_tile):
         """Moves the player by a number of tiles, checking for collisions first."""
         target_center_x = self.rect.centerx + dx_tile * self.tile_size
         target_center_y = self.rect.centery + dy_tile * self.tile_size
 
+        # Jangan keluar peta (baseline tidak membatasi langkah gestur)
+        if self.map_width is not None and self.map_height is not None:
+            if not (0 <= target_center_x < self.map_width and 0 <= target_center_y < self.map_height):
+                return False
+
         future_hitbox = self.hitbox.copy()
         future_hitbox.center = (target_center_x, target_center_y)
 
         if not self.check_obstacle_collision(future_hitbox):
-            self.rect.center = (target_center_x, target_center_y)
+            # mulai animasi; hitbox langsung di tujuan agar cek tabrakan berikutnya benar
+            self._glide = (self.rect.center, (target_center_x, target_center_y), pygame.time.get_ticks())
+            self.hitbox.center = (target_center_x, target_center_y)
+            self.moving = True
+            return True
+        return False
+
+    def finish_glide(self):
+        if self._glide:
+            self.rect.center = self._glide[1]
             self.hitbox.center = self.rect.center
-        else:
-            # Optionally, revert status to idle if move failed
-            pass
+            self._glide = None
+            self.moving = False
+
+    def glide(self):
+        """Gerak halus satu petak dalam GLIDE_MS (berbasis waktu, tidak bergantung FPS)."""
+        if not self._glide:
+            return
+        (x0, y0), (x1, y1), t0 = self._glide
+        f = min(1.0, (pygame.time.get_ticks() - t0) / GLIDE_MS)
+        f = 1 - (1 - f) ** 2                    # ease-out
+        self.rect.center = (round(x0 + (x1 - x0) * f), round(y0 + (y1 - y0) * f))
+        if f >= 1.0:
+            self.finish_glide()
 
     def check_obstacle_collision(self, future_hitbox):
         for sprite in self.obstacle_sprites:
             if hasattr(sprite, 'hitbox') and sprite.hitbox.colliderect(future_hitbox):
-                return True 
+                return True
         return False
 
     def collect_item(self, item_name):
@@ -213,6 +257,7 @@ class Player(pygame.sprite.Sprite):
     def update(self, **kwargs):
         self.input()
         self.smooth_move()
+        self.glide()
         self.get_status()
         self.animate()
 

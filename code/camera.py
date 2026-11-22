@@ -1,475 +1,346 @@
-# camera_debug.py
-import cv2
-import mediapipe as mp
-import numpy as np
+"""
+camera.py
+=========
+Input gestur untuk game: kamera -> MediaPipe Hands -> 76 fitur -> GRU ->
+kontrol gestur-release (gesture_control.py) -> aksi langkah.
+
+Perubahan dari baseline Ulfa (2026):
+  - Kamera dibaca SATU kali per frame di thread terpisah. Baseline membaca kamera
+    dan menjalankan MediaPipe dua kali per frame (process() dan get_frame()) dan
+    game hanya ~8 FPS (temuan T1, S4, S6).
+  - Fitur, label, konfigurasi kamera, dan MediaPipe diambil dari gesture_pipeline.py,
+    sama persis dengan alat akuisisi Tahap 1 (konsistensi training dan real-time).
+  - Kontrol "hold" baseline diganti mekanisme gestur -> release -> gestur.
+  - Satu ambang confidence untuk semua level (baseline: ambang berbeda per level).
+  - Pemetaan arah mengikuti Tabel 3.8 lewat GESTURE_TO_DIRECTION (perbaikan K1).
+  - Tanpa kamera atau tanpa model, game tetap berjalan tanpa crash (S5).
+
+Antarmuka yang dipakai modul lain tetap: process(), consume_action(),
+get_dwell_progress(), get_frame(), evaluate_level(), release(), get_game_fps(),
+serta atribut debug untuk camera_debug.py.
+"""
+
+import collections
+import threading
 import time
-from tensorflow.keras.models import load_model
+
+import cv2
+import numpy as np
 import pygame
-import math
-from keras.initializers import Orthogonal
-from keras.utils import custom_object_scope
 
-# This code is used for capturing video from the camera and processing hand gestures using a pre-trained model.
-# It uses OpenCV for video capture and Mediapipe for hand detection and landmark extraction.
-# It also uses TensorFlow for loading the pre-trained model and making predictions.
-# The camera feed is displayed in a Pygame window, and the detected hand landmarks are drawn on the video frame.
+from gesture_control import DwellReleaseController
+from gesture_pipeline import (GESTURE_LABELS, GESTURE_TO_DIRECTION, NUM_FEATURES,
+                              create_hands, engineer_features, extract_landmarks, open_camera)
+from settings import CAMERA_INDEX, CAMERA_MIRROR, CAMERA_PREVIEW_SIZE, CONTROL_CONFIG, MODEL_PATH
 
-# ==============================================================================
-# Constants
-# ==============================================================================
-HAND_CONNECTIONS = [
-    (0, 1), (1, 2), (2, 3), (3, 4),         # Thumb
-    (0, 5), (5, 6), (6, 7), (7, 8),         # Index finger
-    (9, 10), (10, 11), (11, 12),            # Middle finger
-    (13, 14), (14, 15), (15, 16),           # Ring finger
-    (17, 18), (18, 19), (19, 20),           # Pinky finger
-    (0, 9), (0, 13), (0, 17),               # Palm connections from wrist
-    (5, 9), (9, 13), (13, 17)               # Palm connections across fingers
-]
+# Game dianggap sedang memakai kontrol bila process() dipanggil dalam rentang ini.
+# Di menu atau saat jeda process() tidak dipanggil, kontrol di-reset dan aksi dibuang.
+ACTIVE_TIMEOUT_S = 0.3
 
-# Helper function to calculate angles
-def calculate_angle(v1, v2):
-    """Calculates the angle in radians between two vectors."""
-    if np.linalg.norm(v1) == 0 or np.linalg.norm(v2) == 0:
-        return 0.0
-    v1_u = v1 / np.linalg.norm(v1)
-    v2_u = v2 / np.linalg.norm(v2)
-    dot_product = np.clip(np.dot(v1_u, v2_u), -1.0, 1.0)
-    return np.arccos(dot_product)
+from settings import GESTURE_DISPLAY as DISPLAY_NAMES   # nama gestur tampilan (bahasa Indonesia)
+
+
+def load_gesture_model(path):
+    """Muat model .keras dengan cara yang sama seperti baseline; validasi bentuk I/O."""
+    from tensorflow.keras.models import load_model
+    from keras.initializers import Orthogonal
+    from keras.utils import custom_object_scope
+
+    with custom_object_scope({'Orthogonal': Orthogonal}):
+        model = load_model(path, compile=False, safe_mode=False)
+    in_shape, out_shape = model.input_shape, model.output_shape
+    if in_shape[-1] != NUM_FEATURES or out_shape[-1] != len(GESTURE_LABELS):
+        raise ValueError(f"Model {path}: input {in_shape}, output {out_shape}; "
+                         f"diharapkan input (*, 1, {NUM_FEATURES}) dan output (*, {len(GESTURE_LABELS)})")
+    return model
+
 
 class HandGestureCamera:
-    def __init__(self):
-        print("[DEBUG] Inisialisasi HandGestureCamera dimulai")
+    def __init__(self, model_path=MODEL_PATH, camera_index=CAMERA_INDEX,
+                 control_config=CONTROL_CONFIG, mirror=CAMERA_MIRROR, clock=time.perf_counter):
+        print("[INFO] Inisialisasi HandGestureCamera")
+        self.clock = clock
+        self.mirror = mirror
+        self.model_path = model_path
+        self.camera_index = camera_index
 
-        # --- Coba buka kamera dari index 0–2 ---
-        self.cap = None
-        for i in range(3):
-            cap_test = cv2.VideoCapture(i)
-            if cap_test.isOpened():
-                print(f"[DEBUG] Kamera berhasil dibuka di index {i}")
-                self.cap = cap_test
-                break
-            else:
-                print(f"[DEBUG] Kamera tidak tersedia di index {i}")
+        # --- atribut yang dibaca camera_debug.py dan UI ---
+        self.processing_latency_ms = 0.0
+        self.landmark_status = "Not Detected"
+        self.last_prediction_confidence = 0.0
+        self.last_predicted_label = None
+        self.game_fps = 0.0
+        self.current_level = None
+        self.camera_fps = 0.0
 
-        if self.cap is None:
-            print("Error: Tidak ada kamera yang bisa dibuka!")
-            self.is_camera_available = False
-            return
+        self._lock = threading.Lock()
+        self._actions = collections.deque()
+        self._preview_rgb = None
+        self._last_probs = None
+        self._heartbeat = -1e9
+        self._was_active = False
+        self._frame_index = 0
+        self._running = False
+        self._thread = None
+        self.frame_sink = None      # fungsi(record) per frame, dipasang logger sesi (tahap B)
+        self.event_sink = None      # fungsi(event) per event kontrol
+        self.controller = DwellReleaseController.from_config(control_config, n_classes=len(GESTURE_LABELS))
+        self.reset_level_stats()
+
+        # --- kamera ---
+        self.cap, self.camera_actual = open_camera(camera_index)
+        self.is_camera_available = self.cap is not None
+        if not self.is_camera_available:
+            print(f"[ERROR] Kamera indeks {camera_index} tidak bisa dibuka. Game berjalan tanpa kontrol gestur.")
         else:
-            self.is_camera_available = True
+            print(f"[INFO] Kamera {camera_index}: {self.camera_actual}")
 
-        # --- Inisialisasi MediaPipe ---
-        self.hands = mp.solutions.hands.Hands(
-            static_image_mode=False,
-            max_num_hands=1,
-            min_detection_confidence=0.1
-        )
+        # --- MediaPipe ---
+        self.hands = None
+        self._mp_draw = None
+        self._mp_connections = None
+        try:
+            self.hands = create_hands()
+        except Exception as e:
+            print(f"[ERROR] MediaPipe Hands gagal dimuat: {e}")
+        try:
+            import mediapipe as mp
+            self._mp_draw = mp.solutions.drawing_utils
+            self._mp_connections = mp.solutions.hands.HAND_CONNECTIONS
+        except Exception as e:
+            print(f"[WARN] Gambar landmark di pratinjau dimatikan: {e}")
 
-        # --- Load model Keras ---
+        # --- model ---
         self.model = None
         try:
-            with custom_object_scope({'Orthogonal': Orthogonal}):
-                self.model = load_model("model/GRU/311025_GRU_3.keras", compile=False, safe_mode=False)
-            print("[DEBUG] Model berhasil diload")
+            self.model = load_gesture_model(model_path)
+            self.model(np.zeros((1, 1, NUM_FEATURES), dtype=np.float32), training=False)  # warm-up
+            print(f"[INFO] Model dimuat: {model_path}")
         except Exception as e:
-            print(f"Error loading Keras model: {e}. Gesture recognition akan dinonaktifkan.")
+            print(f"[ERROR] Model '{model_path}' gagal dimuat: {e}. Kontrol gestur dinonaktifkan.")
             self.model = None
 
-        # --- Gesture mapping ---
-        self.gesture_dict = {
-            0: "Palm",
-            1: "Fist",
-            2: "Thumb Index",
-            3: "Grabbing"
+        if self.is_camera_available:
+            self._running = True
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
+
+    # ==================================================================
+    # Thread kamera + inference
+    # ==================================================================
+    def _predict(self, landmarks):
+        features = engineer_features(landmarks).astype(np.float32)
+        x = features.reshape(1, 1, NUM_FEATURES)
+        return np.asarray(self.model(x, training=False))[0].astype(float)
+
+    def _loop(self):
+        fps_t0, fps_n = self.clock(), 0
+        while self._running:
+            ret, frame = self.cap.read()
+            t = self.clock()
+            if not ret or frame is None:
+                time.sleep(0.01)
+                continue
+            fps_n += 1
+            if t - fps_t0 >= 1.0:
+                self.camera_fps = fps_n / (t - fps_t0)
+                fps_t0, fps_n = t, 0
+
+            t_proc = time.perf_counter()
+            landmarks, handedness, hand_score, result, probs = None, None, None, None, None
+            try:
+                if self.hands is not None:
+                    result = self.hands.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                    landmarks, handedness, hand_score = extract_landmarks(result)
+                if landmarks is not None and self.model is not None:
+                    probs = self._predict(landmarks)
+            except Exception as e:
+                print(f"[WARN] Gagal memproses frame: {e}")
+                landmarks, probs = None, None
+            self.processing_latency_ms = (time.perf_counter() - t_proc) * 1000
+
+            self.landmark_status = "Detected (21 landmarks)" if landmarks is not None else "Not Detected"
+            if probs is not None:
+                top = int(np.argmax(probs))
+                self.last_predicted_label = top
+                self.last_prediction_confidence = float(probs[top])
+            else:
+                self.last_predicted_label = None
+                self.last_prediction_confidence = 0.0
+
+            active = (t - self._heartbeat) < ACTIVE_TIMEOUT_S
+            with self._lock:
+                self._frame_index += 1
+                self._last_probs = probs
+                events = []
+                if active:
+                    if not self._was_active:
+                        events += self.controller.reset(t, reason="activated")
+                    events += self.controller.update(t, probs.tolist() if probs is not None else None)
+                elif self._was_active:
+                    events += self.controller.reset(t, reason="inactive")
+                    self._actions.clear()
+                self._was_active = active
+                for ev in events:
+                    self._handle_event(ev)
+                record = self._make_record(t, active, landmarks, handedness, hand_score, probs)
+            self._update_preview(frame, result, landmarks)
+            if self.frame_sink is not None:
+                try:
+                    self.frame_sink(record)
+                except Exception as e:
+                    print(f"[WARN] frame_sink gagal: {e}")
+
+    def _handle_event(self, ev):
+        ev = dict(ev)
+        ev["level"] = self.current_level
+        if ev.get("label") is not None:
+            ev["gesture"] = GESTURE_LABELS[ev["label"]]
+        kind = ev["type"]
+        if kind == "confirm":
+            self._actions.append(ev)
+            self._stats["confirmed"] += 1
+            self._stats["dwell_times_s"].append(ev["dwell_s"])
+            print(f"[GESTUR] {ev['gesture']} -> {GESTURE_TO_DIRECTION[ev['gesture']]} "
+                  f"(dwell {ev['dwell_s']:.2f} s, p={ev['confidence']:.2f})")
+        elif kind == "dwell_reset":
+            self._stats["dwell_resets"] += 1
+        elif kind == "release":
+            self._stats["releases"] += 1
+        if self.event_sink is not None:
+            try:
+                self.event_sink(ev)
+            except Exception as e:
+                print(f"[WARN] event_sink gagal: {e}")
+
+    def _make_record(self, t, active, landmarks, handedness, hand_score, probs):
+        return {
+            "t": t,
+            "frame_index": self._frame_index,
+            "level": self.current_level,
+            "active": active,
+            "detected": landmarks is not None,
+            "landmarks": landmarks.tolist() if landmarks is not None else None,
+            "handedness": handedness,
+            "handedness_score": hand_score,
+            "probs": probs.tolist() if probs is not None else None,
+            "state": self.controller.state,
+            "state_label": self.controller.label,
+            "latency_ms": self.processing_latency_ms,
         }
 
-        # --- Variabel evaluasi ---
-        self.confidence_list = []
-        self.log_writer = None
+    def _update_preview(self, frame, result, landmarks):
+        try:
+            view = frame.copy()
+            if landmarks is not None and self._mp_draw is not None:
+                self._mp_draw.draw_landmarks(view, result.multi_hand_landmarks[0], self._mp_connections)
+            if self.mirror:
+                view = cv2.flip(view, 1)
+            view = cv2.resize(view, CAMERA_PREVIEW_SIZE, interpolation=cv2.INTER_AREA)
+            self._preview_rgb = cv2.cvtColor(view, cv2.COLOR_BGR2RGB)
+        except Exception as e:
+            print(f"[WARN] Pratinjau kamera gagal: {e}")
 
-        # --- Drawing util ---
-        self.mp_draw = mp.solutions.drawing_utils
+    # ==================================================================
+    # Antarmuka untuk game
+    # ==================================================================
+    @property
+    def control_available(self):
+        return self.is_camera_available and self.model is not None and self.hands is not None
 
-        # --- Dwell Time ---
-        self.DWELL_TIME_SECONDS = 2
-        self.POST_ACTION_COOLDOWN = 0.5
-        self._potential_label = None
-        self._potential_label_start_time = 0
-        self._action_to_consume = None
-        self._is_in_cooldown = False
-        self._cooldown_end_time = 0
+    def process(self):
+        """Dipanggil setiap frame game saat level berjalan: menandai kontrol aktif."""
+        self._heartbeat = self.clock()
 
-        # --- Debug Info ---
-        self.processing_latency_ms = 0
-        self.last_prediction_confidence = 0.0
-        self.landmark_status = "Not Detected"
-        self.last_predicted_label = None
-        
-        # AKURASI
-        self.current_frame = None
-        self.game_fps = 0.0
+    def consume_action(self):
+        """Label gestur terkonfirmasi (satu langkah) atau None."""
+        ev = self.consume_confirm()
+        return None if ev is None else ev["label"]
 
-        self.total_predictions = 0
-        self.correct_predictions = 0
-        self.model_accuracy = 0.0
+    def consume_confirm(self):
+        """Event konfirmasi lengkap (label, gesture, dwell_s, confidence) atau None."""
+        with self._lock:
+            return self._actions.popleft() if self._actions else None
 
-        # === Ground truth untuk urutan latihan pasien ===
-        self.expected_gestures = [0, 1, 2, 3]  # urutan gesture yang harus dilakukan pasien
-        self.current_index = 0  # pointer ke gesture keberapa
+    def clear_actions(self):
+        with self._lock:
+            self._actions.clear()
 
-        # === Variabel evaluasi ===
-        self.correct_predictions = 0
-        self.total_predictions = 0
-        self.confirmed_prediction_times = []
+    def get_latest_probs(self):
+        """Probabilitas 4 kelas pada frame terakhir (list) atau None bila tangan tidak terdeteksi."""
+        probs = self._last_probs
+        return None if probs is None else [float(p) for p in probs]
 
-        # after existing vars:
-        self._last_confirmed_label = None   # label yang terakhir dikonfirmasi
-        self._released = True               # apakah pasien 'melepaskan' pose sejak konfirmasi terakhir
-        self._confirmed_prediction_times = []  # waktu prediksi tiap konfirmasi
+    def get_dwell_progress(self):
+        with self._lock:
+            return self.controller.dwell_progress(self.clock())
 
-        self.evaluation_log = []  # Simpan detail gesture
+    def is_waiting_release(self):
+        with self._lock:
+            return self.controller.waiting_release()
 
-        self.confidence_buffer = []
-        self.prediction_buffer = []
-        self.MAX_BUFFER = 10                # jumlah frame untuk rata-rata confidence
-        self.MIN_STABLE_FRAMES = 5          # berapa frame sama berturut-turut untuk valid
+    def get_status_text(self):
+        """Teks singkat untuk UI di bawah pratinjau kamera."""
+        if not self.is_camera_available:
+            return "Kamera tidak tersedia"
+        if self.model is None:
+            return "Model tidak dimuat"
+        with self._lock:
+            state, label = self.controller.state, self.controller.label
+        if state == "WAIT_RELEASE":
+            return "Lepaskan gestur"
+        if state == "DWELL" and label is not None:
+            return f"Tahan: {DISPLAY_NAMES[GESTURE_LABELS[label]]}"
+        if self.last_predicted_label is None:
+            return "Tangan tidak terdeteksi"
+        return "Bentuk gestur"
 
     def get_game_fps(self):
         return self.game_fps
-    
-    # ==================================================================
-    # Frame Handling
-    # ==================================================================
-    def update_frame(self):
-        """Ambil frame baru dari kamera (sekali per loop)."""
-        if not self.is_camera_available:
-            return False
-        ret, frame = self.cap.read()
-        if ret:
-            self.current_frame = frame
-            return True
-        return False
-    
-    def engineer_features(self, landmarks_np):
-        """
-        Downgraded feature engineering to produce 76 features to match the old model.
-        """
-        wrist_landmark = landmarks_np[0]
-        relative_landmarks = landmarks_np - wrist_landmark
-
-        max_distance = np.max(np.linalg.norm(relative_landmarks, axis=1))
-        normalized_landmarks = relative_landmarks / max_distance if max_distance > 0 else relative_landmarks
-
-        bone_vectors = { (start, end): normalized_landmarks[end] - normalized_landmarks[start] for start, end in HAND_CONNECTIONS }
-        
-        angles = []
-        flexion_bones = [((0,1),(1,2)), ((1,2),(2,3)), ((0,5),(5,6)), ((5,6),(6,7)), ((0,9),(9,10)), ((9,10),(10,11)), ((0,13),(13,14)), ((13,14),(14,15)), ((0,17),(17,18)), ((17,18),(18,19))]
-        for bone1, bone2 in flexion_bones:
-            angles.append(calculate_angle(bone_vectors.get(bone1, np.zeros(3)), bone_vectors.get(bone2, np.zeros(3))))
-            
-        splay_bones = [((0,5),(0,9)), ((0,9),(0,13)), ((0,13),(0,17))]
-        for bone1, bone2 in splay_bones:
-            angles.append(calculate_angle(bone_vectors.get(bone1, np.zeros(3)), bone_vectors.get(bone2, np.zeros(3))))
-
-        return np.concatenate([normalized_landmarks.flatten(), np.array(angles).flatten()])
-
-    def process(self):
-        start_time = time.perf_counter()
-        try:
-            # --- CHECK COOLDOWN FIRST ---
-            if getattr(self, "_is_in_cooldown", False):
-                if time.time() < getattr(self, "_cooldown_end_time", 0):
-                    # masih di cooldown: jangan proses prediksi konfirmasi baru
-                    self.processing_latency_ms = (time.perf_counter() - start_time) * 1000
-                    return
-                else:
-                    self._is_in_cooldown = False
-                    # After cooldown finish, require release before new confirm
-                    self._released = False
-
-            # Ambil frame dari kamera
-            ret, frame = self.cap.read()
-            if not ret:
-                self.processing_latency_ms = (time.perf_counter() - start_time) * 1000
-                return
-            self.current_frame = frame.copy()
-
-            # Konversi ke RGB untuk diproses oleh model deteksi tangan
-            image_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            result = self.hands.process(image_rgb)
-
-            current_prediction = None
-            self.last_prediction_confidence = 0.0
-            self.last_predicted_label = None
-            self.last_prediction_time_ms = 0.0
-
-            # Tidak ada tangan terdeteksi
-            if result is None or not result.multi_hand_landmarks:
-                self.landmark_status = "Not Detected"
-            
-            # Tangan terdeteksi → lakukan prediksi gesture
-            else:
-                self.landmark_status = f"Detected ({len(result.multi_hand_landmarks[0].landmark)} landmarks)"
-                if self.model is not None:
-                    # Ekstrak fitur dari landmark tangan
-                    try:
-                        landmarks_raw_np = np.array([[lm.x, lm.y, lm.z] for lm in result.multi_hand_landmarks[0].landmark])
-                        features = self.engineer_features(landmarks_raw_np)
-                        model_input = np.reshape(features, (1, 1, -1))
-
-                        # Prediksi gesture menggunakan model
-                        t_pred = time.perf_counter()
-                        prediction = self.model.predict(model_input, verbose=0)
-                        prediction_time_ms = (time.perf_counter() - t_pred) * 1000
-                        self.last_prediction_time_ms = prediction_time_ms
-
-                        # Ambil nilai confidence tertinggi dan label prediksi
-                        self.last_prediction_confidence = float(np.max(prediction))
-                        current_prediction = int(np.argmax(prediction))
-                        self.last_predicted_label = current_prediction
-
-                        # Abaikan prediksi dengan confidence terlalu rendah (<0.1)
-                        if self.last_prediction_confidence < 0.1:
-                            return
-
-                    except Exception as e:
-                        # Jika prediksi gagal → reset variabel
-                        print(f"Error during gesture prediction: {e}")
-                        current_prediction = None
-                        self.last_prediction_confidence = 0.0
-                        self.last_predicted_label = None
-
-            # Jika tidak ada prediksi → reset potential gesture
-            if current_prediction is None:
-                self._potential_label = None
-                self._potential_label_start_time = 0
-                self.processing_latency_ms = (time.perf_counter() - start_time) * 1000
-                # If currently holding previous confirmed label and detection lost, consider it released
-                self._released = True
-                return
-
-            # Jika gesture sama dengan yang terakhir dikonfirmasi
-            if self._last_confirmed_label is not None and current_prediction == self._last_confirmed_label:
-                if self._is_in_cooldown:
-                    # Masih dalam cooldown, tahan dulu
-                    self.processing_latency_ms = (time.perf_counter() - start_time) * 1000
-                    return
-                else:
-                    # Cooldown selesai → reset dwell agar bisa trigger lagi
-                    if self._potential_label_start_time == 0:
-                        self._potential_label = current_prediction
-                        self._potential_label_start_time = time.time()
-            
-            # --- BUFFER CONFIDENCE DAN PREDIKSI ---
-            self.confidence_buffer.append(self.last_prediction_confidence)
-            self.prediction_buffer.append(current_prediction)
-
-            # Batasi panjang buffer
-            if len(self.confidence_buffer) > self.MAX_BUFFER:
-                self.confidence_buffer.pop(0)
-                self.prediction_buffer.pop(0)
-
-            # Hitung rata-rata confidence
-            avg_conf = np.mean(self.confidence_buffer)
-
-            # Hitung stabilitas frame (berapa frame terakhir sama)
-            stable_frames = 1
-            for i in range(len(self.prediction_buffer) - 2, -1, -1):
-                if self.prediction_buffer[i] == current_prediction:
-                    stable_frames += 1
-                else:
-                    break
-
-            # Simpan hasil ini supaya bisa dipakai di evaluasi
-            self.avg_confidence_current = avg_conf
-            self.stable_frames_current = stable_frames
-
-            # --- DWELL TIME UNTUK KONFIRMASI GESTURE ---
-            if current_prediction != self._potential_label:
-                # new potential gesture (different from previous potential)
-                self._potential_label = current_prediction
-                self._potential_label_start_time = time.time()
-            else:
-                time_held = time.time() - self._potential_label_start_time
-                if time_held >= self.DWELL_TIME_SECONDS:
-                    # Confirm gesture once
-                    # Determine dynamic mode: adaptive mode => true_label = current_prediction
-                    true_label = current_prediction
-
-                    # threshold per level
-                    level_thresholds = {4:0.10, 5:0.30, 6:0.50, 7:0.70, 8:0.90}
-                    current_level = getattr(self, "current_level", 6)
-                    current_threshold = level_thresholds.get(current_level, 0.5)
-
-                    is_valid = (
-                        self.last_prediction_confidence >= current_threshold and 
-                        self.stable_frames_current >= self.MIN_STABLE_FRAMES
-                    )
-
-                    # Update counters (evaluation)
-                    self.total_predictions = getattr(self, "total_predictions", 0) + 1
-                    if is_valid:
-                        self.correct_predictions = getattr(self, "correct_predictions", 0) + 1
-
-                    # --- Update counters for evaluation ---
-                    self.total_confirmed_gestures = getattr(self, "total_confirmed_gestures", 0) + 1
-                    if is_valid:
-                        self.total_valid_gestures = getattr(self, "total_valid_gestures", 0) + 1
-
-                    self.model_accuracy = (self.correct_predictions / self.total_predictions) * 100 if self.total_predictions>0 else 0.0
-
-                    # record prediction time once
-                    self._confirmed_prediction_times.append(self.last_prediction_time_ms)
-
-                    # append confidence for evaluation
-                    if hasattr(self, "confidence_list"):
-                        self.confidence_list.append(self.last_prediction_confidence)
-
-                    # Log evaluasi
-                    if not hasattr(self, "evaluation_log"):
-                        self.evaluation_log.append({
-                            "gesture": self.gesture_dict.get(true_label, "-"),
-                            "avg_conf": self.avg_confidence_current,
-                            "stability": self.stable_frames_current,
-                            "valid": is_valid
-                        })
-
-                    # mark last confirmed label and block re-confirm until release
-                    self._last_confirmed_label = current_prediction
-                    self._released = False
-                    self._is_in_cooldown = True
-                    self._cooldown_end_time = time.time() + self.POST_ACTION_COOLDOWN
-
-                    # print summary for this confirmation
-                    print("\n[GESTURE CONFIRMED]")
-                    print(f"  Gesture Terdeteksi : {true_label} ({self.gesture_dict.get(true_label,'-')})")
-                    print(f"  Confidence          : {self.last_prediction_confidence*100:.2f}%")
-                    print(f"  Threshold Level {current_level}: {current_threshold*100:.0f}%")
-                    print(f"  Status Gerakan      : {'✅ Valid' if is_valid else '❌ Lemah (tidak valid)'}")
-                    print(f"  Waktu prediksi (ms) : {self.last_prediction_time_ms:.2f} ms")
-                    print(f"  Rata-rata Confidence : {self.avg_confidence_current*100:.2f}%")
-                    print(f"  Stabilitas Frame     : {self.stable_frames_current} frame")
-
-                    if is_valid:
-                        self._action_to_consume = true_label
-
-                    # Reset potential so future different gestures start anew
-                    self._potential_label = None
-                    self._potential_label_start_time = 0
-
-            # Setelah cooldown selesai, izinkan gesture yang sama diulang tanpa harus ubah pose
-            if not self._is_in_cooldown and self._last_confirmed_label is not None:
-                self._released = True
-
-            self.processing_latency_ms = (time.perf_counter() - start_time) * 1000
-
-        except Exception as e:
-            print(f"Exception in process(): {e}")
-            self.processing_latency_ms = (time.perf_counter() - start_time) * 1000
-            return
-
-    def consume_action(self):
-        """
-        Called by the game to get a confirmed action. Returns the label then resets.
-        This ensures an action is only processed once.
-        """
-        action = self._action_to_consume
-        if action is not None:
-            self._action_to_consume = None
-        return action
-
-    def get_dwell_progress(self):
-        """
-        Returns the progress of the current dwell timer as a float (0.0 to 1.0).
-        Used by the UI to draw the clock.
-        """
-        if self._potential_label is not None and self._potential_label_start_time > 0:
-            time_held = time.time() - self._potential_label_start_time
-            progress = min(time_held / self.DWELL_TIME_SECONDS, 1.0)
-            return progress
-        return 0.0
 
     def get_frame(self):
-        """Returns a Pygame surface of the current camera view for display."""
-        display_size = (200, 160)  # ukuran tampilan kamera 
-
-        if not self.is_camera_available:
-            placeholder = pygame.Surface(display_size)
+        """Surface pygame dari frame terakhir yang sudah diproses (tanpa membaca kamera lagi)."""
+        rgb = self._preview_rgb
+        if rgb is None:
+            placeholder = pygame.Surface(CAMERA_PREVIEW_SIZE)
             placeholder.fill((50, 50, 50))
-            font = pygame.font.Font(None, 32)
-            text = font.render("No Camera", True, (255, 255, 255))
-            text_rect = text.get_rect(center=(display_size[0]//2, display_size[1]//2))
-            placeholder.blit(text, text_rect)
+            font = pygame.font.Font(None, 28)
+            label = "Kamera tidak ada" if not self.is_camera_available else "Menunggu kamera"
+            text = font.render(label, True, (255, 255, 255))
+            placeholder.blit(text, text.get_rect(center=(CAMERA_PREVIEW_SIZE[0] // 2, CAMERA_PREVIEW_SIZE[1] // 2)))
             return placeholder
+        return pygame.surfarray.make_surface(rgb.swapaxes(0, 1))
 
-        ret, frame = self.cap.read()
-        if not ret:
-            placeholder = pygame.Surface(display_size)
-            placeholder.fill((50, 50, 50))
-            font = pygame.font.Font(None, 32)
-            text = font.render("Frame Error", True, (255, 255, 255))
-            text_rect = text.get_rect(center=(display_size[0]//2, display_size[1]//2))
-            placeholder.blit(text, text_rect)
-            return placeholder
+    # ------------------------------------------------------------------
+    def reset_level_stats(self):
+        with getattr(self, "_lock", threading.Lock()):
+            self._stats = {"confirmed": 0, "dwell_resets": 0, "releases": 0, "dwell_times_s": []}
 
-        frame = cv2.flip(frame, 1)
-        image_rgb_for_display = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        result_display = self.hands.process(image_rgb_for_display.copy())
-
-        if result_display.multi_hand_landmarks:
-            for hand_landmarks_display in result_display.multi_hand_landmarks:
-                self.mp_draw.draw_landmarks(frame, hand_landmarks_display, mp.solutions.hands.HAND_CONNECTIONS)
-
-        frame_resized = cv2.resize(frame, display_size)
-        frame_rgb_final = cv2.cvtColor(frame_resized, cv2.COLOR_BGR2RGB)
-        return pygame.surfarray.make_surface(frame_rgb_final.swapaxes(0, 1))
+    def get_level_stats(self):
+        with self._lock:
+            s = dict(self._stats)
+            times = list(s.pop("dwell_times_s"))
+        s["mean_dwell_s"] = round(sum(times) / len(times), 3) if times else None
+        return s
 
     def evaluate_level(self):
-        """Hitung rata-rata confidence + waktu bermain + level."""
-
-        if not hasattr(self, "total_confirmed_gestures") or self.total_confirmed_gestures == 0:
-            print("\nBelum ada gesture yang terdeteksi.")
-            return
-
-        total_valid = getattr(self, "total_valid_gestures", 0)
-        total_all = getattr(self, "total_confirmed_gestures", 0)
-
-        avg_conf = (
-            (sum(self.confidence_list) / len(self.confidence_list) * 100)
-            if hasattr(self, "confidence_list") and self.confidence_list
-            else 0.0
-        )
-
-        # === HITUNG WAKTU BERMAIN (DARI KAMERA AKTIF) ===
-        if not hasattr(self, "session_start_time"):
-            self.session_start_time = pygame.time.get_ticks()
-
-        elapsed_seconds = (pygame.time.get_ticks() - self.session_start_time) / 1000
-        minutes = int(elapsed_seconds // 60)
-        seconds = int(elapsed_seconds % 60)
-        time_str = f"{minutes:02d}:{seconds:02d}"
-
-        # === AMBIL LEVEL ===
-        level_name = getattr(self, "current_level", "UNKNOWN LEVEL")
-
-        print(f"\n=== Evaluasi LEVEL {level_name} Selesai ===")
-        print(f"Total Gesture Valid : {total_valid} dari {total_all}")
-        print(f"Rata-rata Confidence: {avg_conf:.2f}%")
-        print(f"Waktu Bermain      : {time_str}\n")
-
-        self.last_evaluation = {
-            "level": level_name,
-            "total_valid": total_valid,
-            "total_all": total_all,
-            "avg_confidence": avg_conf,
-            "play_time": time_str,
-            "play_time_seconds": elapsed_seconds
-        }
-
-        return self.last_evaluation
+        """Ringkasan kontrol level berjalan. Aman dipanggil kapan saja (dipakai camera_debug.py)."""
+        stats = self.get_level_stats()
+        print(f"[INFO] Statistik kontrol level {self.current_level}: {stats}")
+        return stats
 
     def release(self):
-        if self.is_camera_available and self.cap.isOpened():
+        self._running = False
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
+        if self.cap is not None:
             self.cap.release()
+            self.cap = None
+        if self.hands is not None:
+            try:
+                self.hands.close()
+            except Exception:
+                pass
+            self.hands = None
         print("Camera released.")

@@ -15,6 +15,15 @@ Logika (validasi, kelayakan) dipisahkan dari tampilan tkinter agar bisa diuji.
 import re
 from datetime import date
 
+
+def _default_camera():
+    """Indeks kamera awal = settings.CAMERA_INDEX (sama dengan game)."""
+    try:
+        from settings import CAMERA_INDEX
+        return int(CAMERA_INDEX)
+    except Exception:
+        return 0
+
 PARTICIPANT_PATTERN = re.compile(r"^P\d{2}$")
 
 INCLUSION_CRITERIA = [  # Tabel 3.3 proposal / Lembar 1 bagian II
@@ -192,7 +201,7 @@ def ask_participant_info(existing_sessions_fn=None, today=None):
         "usia": tk.StringVar(), "jenis_kelamin": tk.StringVar(), "tangan_dominan": tk.StringVar(),
         "sisi_paretik": tk.StringVar(), "consent": tk.StringVar(),
         "consent_tanggal": tk.StringVar(value=today.isoformat()), "diperiksa_oleh": tk.StringVar(),
-        "camera": tk.StringVar(value="0"), "simpan_video": tk.BooleanVar(value=True),
+        "camera": tk.StringVar(value=str(_default_camera())), "simpan_video": tk.BooleanVar(value=True),
     }
     for k, _ in INCLUSION_CRITERIA + EXCLUSION_CRITERIA:
         v[k] = tk.StringVar()

@@ -24,10 +24,17 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Label kelas
 # ---------------------------------------------------------------------------
-# Urutan indeks = urutan keluaran softmax model GRU baseline.
-# Diverifikasi 27 Oktober 2026 dengan model 311025_GRU_3.keras (uji langsung,
-# tangan sehat peneliti): 0 palm, 1 fist, 2 thumb_index, 3 grabbing.
-GESTURE_LABELS = ("palm", "fist", "thumb_index", "grabbing")
+# Urutan indeks = urutan keluaran softmax model GRU baseline (311025_GRU_3.keras).
+# DIKOREKSI 28 Oktober 2026: 0 palm, 1 fist, 2 grabbing, 3 thumb_index.
+# Bukti:
+#   - uji langsung di game baru: gestur thumb_index (huruf L) keluar indeks 3,
+#     grabbing (mencengkeram) keluar indeks 2;
+#   - baseline Ulfa memetakan indeks 2 -> kanan dan 3 -> kiri, dan gambar panduan
+#     baseline menunjukkan grabbing -> kanan, L -> kiri (Tabel 3.8);
+#   - urutan ini sama dengan urutan kelas di proposal (palm, fist, grabbing, thumb_index).
+# Nama di gesture_dict baseline (2 "Thumb Index", 3 "Grabbing") yang tertukar.
+# Kesimpulan 27 Oktober (2 = thumb_index) keliru.
+GESTURE_LABELS = ("palm", "fist", "grabbing", "thumb_index")
 LABEL_TO_INDEX = {name: i for i, name in enumerate(GESTURE_LABELS)}
 
 # Pemetaan kontrol sesuai Tabel 3.8 proposal (dipakai game, bukan akuisisi).
@@ -156,8 +163,17 @@ def open_camera(index=0, config=CAMERA_CONFIG):
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config["height"])
     cap.set(cv2.CAP_PROP_FPS, config["fps"])
 
-    code = int(cap.get(cv2.CAP_PROP_FOURCC))
-    fourcc = "".join(chr((code >> 8 * i) & 0xFF) for i in range(4)) if code > 0 else ""
+    def current_fourcc():
+        code = int(cap.get(cv2.CAP_PROP_FOURCC))
+        return "".join(chr((code >> 8 * i) & 0xFF) for i in range(4)) if code > 0 else ""
+
+    fourcc = current_fourcc()
+    # Sebagian driver DirectShow baru menerima FOURCC bila diminta SETELAH resolusi
+    # (sesi uji 27-10-2026: MJPG diminta, YUY2 diberikan). Coba urutan kedua sekali.
+    if config.get("fourcc") and fourcc != config["fourcc"]:
+        cap.set(cv2.CAP_PROP_FPS, config["fps"])
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*config["fourcc"]))
+        fourcc = current_fourcc()
     actual = {
         "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
         "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),

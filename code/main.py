@@ -1,378 +1,444 @@
-import pygame, sys
+r"""
+main.py - Kumpul Hati (exergame rehabilitasi stroke)
+
+Jalankan dari folder akar proyek:
+    python code\main.py                          pendaftaran sesi -> menu
+    python code\main.py --fullscreen             langsung layar penuh (F11 untuk ganti)
+    python code\main.py --model model\finetune\gru_ft.keras
+    python code\main.py --uji --tangan paretik --sisi kanan    uji coba tanpa pendaftaran (P99)
+    python code\main.py --keyboard               debugging: keyboard ikut menggerakkan karakter
+
+Alur sesi Tahap 2 (Subbab 3.3.8 proposal):
+  pendaftaran (kode, tangan paretik/nonparetik) -> SESI LATIHAN (kenalkan + validasi
+  4 gestur) -> Level 1 .. Level 8 (hasil tiap level: status, waktu, HCR, keluhan,
+  catatan) -> AKHIRI SESI (alasan penghentian). Log di data/stage2/<P>/<session_id>/.
+"""
+
+import argparse
+import hashlib
+import sys
+from datetime import date, datetime
+
+import pygame
+
 from settings import *
+import theme as T
+import sound
 from main_menu import MainMenu
 from level.level import Level
 from camera import HandGestureCamera
-# from ui import UI # UI dikelola di dalam Level
-import threading  # --- PERUBAHAN UNTUK DEBUGGING ---
-from camera_debug import GameDebugger  # --- PERUBAHAN UNTUK DEBUGGING ---
+from camera_debug import GameDebugger
 from ui import UI
-from button import Button
+from display_utils import create_window, handle_common_event
+from game_logger import GameSessionLogger
+from game_metrics import format_mmss, level_achievement
+from gamification_ui import ask_end_reason, show_history, show_leaderboard
+from gesture_pipeline import CAMERA_CONFIG, GESTURE_LABELS, MEDIAPIPE_CONFIG
+from practice import run_practice
+from progress_store import ProgressStore
+from session_form import opposite, run_session_form
+
+APP_VERSION = "exergame 0.6"
+STATUS_TEXT = {
+    "completed": (STATUS_DISPLAY["completed"], T.SUCCESS),
+    "partially_completed": (STATUS_DISPLAY["partially_completed"], T.WARNING),
+    "not_completed": (STATUS_DISPLAY["not_completed"], T.DANGER),
+}
+ENDED_BY_TEXT = {"target": "semua hati terkumpul", "time": "waktu habis", "operator": "dihentikan operator"}
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="Kumpul Hati - exergame rehabilitasi stroke")
+    p.add_argument("--model", default=MODEL_PATH, help=f"Path model .keras (default {MODEL_PATH})")
+    p.add_argument("--camera", type=int, default=CAMERA_INDEX, help="Indeks kamera awal di pendaftaran")
+    p.add_argument("--fullscreen", action="store_true", help="Mulai dalam layar penuh")
+    p.add_argument("--keyboard", action="store_true", help="Izinkan keyboard menggerakkan karakter (debug)")
+    p.add_argument("--no-debug-log", action="store_true", help="Matikan log FPS/CPU di debug_logs/")
+    p.add_argument("--uji", action="store_true", help="Uji coba tanpa pendaftaran (kode P99)")
+    p.add_argument("--tangan", choices=["paretik", "nonparetik"], default="paretik", help="Untuk --uji")
+    p.add_argument("--sisi", choices=["kiri", "kanan"], default="kanan", help="Sisi paretik untuk --uji")
+    args, _ = p.parse_known_args(argv)
+    return args
+
+
+def file_sha256(path):
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def uji_info(args):
+    side = args.sisi
+    return {"participant": "P99", "tanggal": date.today().isoformat(), "hand_condition": args.tangan,
+            "sisi_paretik": side, "hand_side": side if args.tangan == "paretik" else opposite(side),
+            "camera": args.camera, "uji": True, "in_stage1": False}
+
+
+def show_loading(screen, message):
+    T.background(screen, dim=190)
+    card = T.panel(screen, (WIDTH // 2 - 300, HEIGHT // 2 - 80, 600, 160))
+    T.text(screen, "Mohon tunggu", 28, T.TEXT, (card.centerx, card.y + 36), "midtop", bold=True)
+    T.text(screen, message, 20, T.MUTED, (card.centerx, card.y + 90), "midtop")
+    pygame.display.flip()
+    pygame.event.pump()
+
 
 class Game:
-    def __init__(self):
-        pygame.init()
-        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
-        pygame.display.set_caption('Heart Collector') # Ganti judul game jika mau
-        self.clock = pygame.time.Clock()
-        
-        self.current_game_state = "MENU" # Menggunakan nama state yang lebih deskriptif
-        self.active_level_instance = None # Untuk menyimpan instance level yang sedang berjalan
+    def __init__(self, args, session_info, screen, clock):
+        self.screen = screen
+        self.clock = clock
+        self.current_game_state = "MENU"
+        self.active_level_instance = None
+        self.current_level_key = None
+        self.allow_keyboard = args.keyboard or ALLOW_KEYBOARD
+        self.session_results = []
+        self.practice_done = False
+        self.logger = None
+        self.debugger = None
 
-        self.camera = HandGestureCamera()
-        self.main_menu = MainMenu(self.screen, self) # MainMenu juga akan berfungsi sebagai font
+        show_loading(self.screen, "Membuka kamera dan memuat model gestur...")
+        self.camera = HandGestureCamera(model_path=args.model, camera_index=session_info["camera"])
 
-        # --- PERUBAHAN UNTUK DEBUGGING ---
-        # Buat instance debugger dan berikan akses ke instance kamera
-        self.debugger = GameDebugger(self.camera)
-        # --------------------------------
+        self.logger = GameSessionLogger(STAGE2_ROOT, session_info, metadata={
+            "app_version": APP_VERSION,
+            "model_path": args.model,
+            "model_sha256": file_sha256(args.model),
+            "model_loaded": self.camera.model is not None,
+            "gesture_labels": list(GESTURE_LABELS),
+            "camera_index": session_info["camera"],
+            "camera_requested": CAMERA_CONFIG,
+            "camera_actual": self.camera.camera_actual,
+            "mediapipe_config": MEDIAPIPE_CONFIG,
+            "control_config": self.camera.controller.config(),
+            "levels": LEVELS,
+            "practice_steps": PRACTICE_STEPS,
+            "audio": AUDIO,
+            "keyboard_allowed": self.allow_keyboard,
+        })
+        self.camera.frame_sink = self.logger.frame
+        self.camera.event_sink = self.logger.control_event
+        self.session = {k: self.logger.info[k] for k in ("session_id", "participant", "hand_condition", "hand_side")}
+        self.session["uji"] = bool(session_info.get("uji"))
+        self.store = ProgressStore(STAGE2_ROOT)
+        self.session_label = (f"{self.session['participant']}  |  {self.session['hand_condition']} "
+                              f"({self.session['hand_side']})" + ("  |  UJI COBA" if self.session["uji"] else ""))
+        print(f"[INFO] Sesi {self.logger.session_id} -> {self.logger.session_dir}")
 
-        self.selected_duration = 240  # default 4 menit
+        # Subbab 3.3.8: tangan nonparetik hanya pada level yang telah dicoba tangan paretik
+        self.allowed_levels = None
+        if self.session["hand_condition"] == "nonparetik":
+            attempted = self.store.levels_attempted(self.session["participant"], "paretik", self.session["uji"])
+            if attempted:
+                self.allowed_levels = set(attempted)
+                print(f"[INFO] Tangan nonparetik dibatasi ke level {sorted(attempted)} (dicoba tangan paretik)")
+            else:
+                print("[PERINGATAN] Belum ada level tangan paretik untuk partisipan ini; semua level dibuka.")
 
+        self.main_menu = MainMenu(self.screen, self)
+        if not args.no_debug_log:
+            self.debugger = GameDebugger(self.camera)
         self.ui = UI(self.screen)
 
-        pygame.mixer.init()
-        pygame.mixer.music.load("audio/main.ogg")
-        pygame.mixer.music.set_volume(0.5)   # 0.0 – 1.0
-        pygame.mixer.music.play(-1)          # -1 = loop terus
+        sound.init()
+        sound.music("menu")
 
-        self.camera.session_start_time = pygame.time.get_ticks()
+    # ------------------------------------------------------------------
+    def level_allowed(self, number):
+        return not number or self.allowed_levels is None or number in self.allowed_levels
 
-        # Placeholder untuk Level
-        self.level_definitions = {
-            "LEVEL_1": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/coba2.tmx",
-                hearts_to_collect=2
-            ),
-            "LEVEL_2": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/lv2.tmx",
-                hearts_to_collect=2
-            ),
-            "LEVEL_3": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/lv3.tmx",
-                hearts_to_collect=3
-            ),
-            "LEVEL_4": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/lv4.tmx",
-                hearts_to_collect=3
-            ),
-            "LEVEL_5": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/lv5.tmx",
-                hearts_to_collect=3
-            ),
-            "LEVEL_6": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/lv6.tmx",
-                hearts_to_collect=4
-            ),
-            "LEVEL_7": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/lv7.tmx",
-                hearts_to_collect=4
-            ),
-            "LEVEL_8": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/lv8.tmx",
-                hearts_to_collect=4
-            ),
-            "TRIAL": lambda cam, screen_surface, font: Level(
-                cam, screen_surface, font,
-                map_file="map/trial.tmx",
-                hearts_to_collect=1
-            ),
-        }
+    def suggested_level_key(self):
+        """Level berikutnya dalam sesi ini: setelah level tertinggi yang sudah dimainkan."""
+        played = [r["level_number"] for r in self.session_results]
+        start = max(played) if played else 0
+        for key in LEVEL_ORDER:
+            n = LEVELS[key]["number"]
+            if n > start and self.level_allowed(n):
+                return key
+        return None
 
-        self.current_level_key = None
+    def personal_best_for_session(self):
+        return {lv: row for lv, row in self.store.personal_best(self.session["participant"],
+                                                                 self.session["hand_condition"]).items()}
 
     def start_level(self, level_key):
-        print(f"[DEBUG] Memulai level: {level_key}")
-
-        # Simpan level yang aktif
+        cfg = LEVELS.get(level_key)
+        if cfg is None:
+            print(f"[ERROR] Level '{level_key}' tidak ada di settings.LEVELS")
+            self.current_game_state = "MENU"
+            return
+        print(f"[INFO] Memulai {level_key}: {cfg}")
+        show_loading(self.screen, f"Menyiapkan {'Level ' + str(cfg['number']) if cfg['number'] else 'peta latihan'}...")
         self.current_level_key = level_key
+        self.camera.current_level = cfg["number"]
+        try:
+            self.active_level_instance = Level(
+                self.camera, self.screen, self.main_menu.font,
+                map_file=cfg["map"],
+                hearts_to_collect=cfg["hearts"],
+                level_key=level_key,
+                level_number=cfg["number"],
+                time_limit_s=cfg["time_limit_s"],
+                directions=cfg["directions"],
+                allow_keyboard=self.allow_keyboard,
+                session_logger=self.logger,
+                heart_ids=cfg.get("heart_ids"),
+                heart_offsets=cfg.get("heart_offsets"),
+            )
+            self.active_level_instance.set_ui(self.ui)
+            self.current_game_state = "PLAYING_LEVEL"
+            sound.music("level")
+        except Exception as e:
+            print(f"[ERROR] Gagal memulai level '{level_key}': {e}")
+            self.active_level_instance = None
+            self.current_game_state = "MENU"
 
-        # --- Atur current_level kamera ---
-        if "LEVEL_" in level_key:
-            try:
-                level_number = int(level_key.split("_")[1])
-                self.camera.current_level = level_number
-                print(f"[INFO] Kamera diatur ke level {level_number}")
-            except Exception as e:
-                print(f"[WARN] Tidak bisa baca nomor level dari '{level_key}': {e}")
-                self.camera.current_level = 6
+    def next_level_key(self, level_key):
+        if level_key in LEVEL_ORDER:
+            for key in LEVEL_ORDER[LEVEL_ORDER.index(level_key) + 1:]:
+                if self.level_allowed(LEVELS[key]["number"]):
+                    return key
+        return None
+
+    def pause_level(self):
+        if self.current_game_state == "PLAYING_LEVEL" and self.active_level_instance:
+            self.last_game_surface_before_pause = self.screen.copy()
+            self.active_level_instance.pause()
+            self.current_game_state = "PAUSE_MENU"
+
+    def save_result(self, result):
+        """Simpan hasil level ke levels.csv sesi dan riwayat gamifikasi. Mengembalikan (attempt, PB baru?)."""
+        self.logger.level_end(result)
+        attempt = self.logger.attempt
+        is_pb = False
+        if result.get("level_number"):              # peta latihan (nomor 0) tidak masuk evaluasi/riwayat
+            is_pb = self.store.is_new_personal_best(self.session["participant"], self.session["hand_condition"], result)
+            self.store.add(self.session, result, datetime.now())
+            self.session_results.append(result)
+            print(f"[INFO] Level Achievement sesi ini: Level {level_achievement(self.session_results)}")
+        return attempt, is_pb
+
+    def stop_level_by_operator(self):
+        level = self.active_level_instance
+        if level:
+            self.logger.cancel_pause()
+            self.save_result(level.finish("operator"))
+        self.active_level_instance = None
+        self.current_game_state = "MENU"
+
+    def end_session(self, reason, note=""):
+        if self.active_level_instance:
+            self.stop_level_by_operator()
+        if self.debugger:
+            self.debugger.stop()
+            self.debugger = None
+        if self.camera:
+            self.camera.release()
+        if self.logger and not self.logger.closed:
+            self.logger.close(reason, note)
+            print(f"[INFO] Sesi ditutup ({reason}). Data: {self.logger.session_dir}")
+
+    def quit(self, reason="lainnya", note="jendela ditutup"):
+        self.end_session(reason, note)
+        pygame.quit()
+        sys.exit()
+
+    def run_practice(self):
+        sound.music("level")
+        out = run_practice(self.screen, self.clock, self.camera, self.logger, self.session_label)
+        if out["action"] == "QUIT":
+            self.quit()
+        self.practice_done = True
+        if out["action"] == "LEVEL_1" and self.level_allowed(1):
+            self.start_level(out["action"])
         else:
-            self.camera.current_level = 6
+            self.current_game_state = "MENU"
 
-        # Ambil factory level
-        level_factory = self.level_definitions.get(level_key)
-
-        if level_factory:
-            try:
-                # Buat instance level
-                self.active_level_instance = level_factory(
-                    self.camera, self.screen, self.main_menu.font
-                )
-
-                # Set durasi level dari pilihan menu
-                self.active_level_instance.level_duration = self.selected_duration
-                self.active_level_instance.start_time = pygame.time.get_ticks()
-
-                print(f"[INFO] Durasi level: {self.selected_duration//60} menit")
-
-                # === INI YANG PENTING ===
-                self.active_level_instance.level_key = level_key
-
-                # Set UI
-                self.active_level_instance.set_ui(self.ui)
-
-                # Masuk gameplay
-                self.current_game_state = "PLAYING_LEVEL"
-
-                print(f"[INFO] Level '{level_key}' dimulai dengan kamera level {self.camera.current_level}")
-
-            except Exception as e:
-                print(f"[ERROR] Gagal memulai level '{level_key}': {e}")
-        else:
-            print(f"[ERROR] Level '{level_key}' tidak ditemukan di level_definitions!")
-
+    # ------------------------------------------------------------------
     def run(self):
-        # --- PERUBAHAN UNTUK DEBUGGING ---
-        # Jalankan debugger di thread terpisah
-        self.debugger.start()
-        # --------------------------------
-        
+        if self.debugger:
+            self.debugger.start()
+
         while True:
-            # --- PERUBAHAN UNTUK DEBUGGING ---
-            # Berikan data FPS game ke instance kamera agar debugger bisa membacanya
-            # Ini lebih akurat daripada menghitung FPS di dalam thread debug itu sendiri
-            current_fps = self.clock.get_fps()
-            self.camera.game_fps = current_fps # Anda perlu menambahkan atribut ini di camera_debug.py
+            self.camera.game_fps = self.clock.get_fps()
 
-            # Event handling umum
-            for event in pygame.event.get():  # Get all events
+            for event in pygame.event.get():
                 if event.type == pygame.QUIT:
-                    if self.camera:
-                        self.camera.release()
-                    pygame.quit()
-                    sys.exit()
-
-                # === Tangani tombol ESC (pause lewat keyboard) ===
+                    self.quit()
+                if handle_common_event(event):
+                    continue
                 if self.current_game_state == "PLAYING_LEVEL" and event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
-                        if self.active_level_instance:
-                            # Simpan layar saat ini sebelum masuk ke menu pause
-                            self.last_game_surface_before_pause = self.screen.copy()
-                            self.current_game_state = "PAUSE_MENU"
-
-                # === Tangani klik tombol pause di UI ===
+                        self.pause_level()
                 if self.ui:
                     self.ui.handle_event(event, self)
 
-            # State machine utama
             if self.current_game_state == "MENU":
-                menu_action = self.main_menu.show_main_menu()
-                if menu_action == "PLAY": 
-                    self.start_level("LEVEL_1")
-                elif menu_action == "LEVELS":
+                sound.music("menu")
+                action = self.main_menu.show_main_menu()
+                if action == "PRACTICE":
+                    self.run_practice()
+                elif action == "PLAY":
+                    key = self.suggested_level_key()
+                    if key:
+                        self.start_level(key)
+                elif action == "LEVELS":
                     self.current_game_state = "LEVEL_SELECT_MENU"
-                elif menu_action == "QUIT":
-                    if self.camera: self.camera.release()
-                    pygame.quit()
-                    sys.exit()
+                elif action == "HISTORY":
+                    show_history(self.screen, self.clock, self.store, self.session)
+                elif action == "LEADERBOARD":
+                    show_leaderboard(self.screen, self.clock, self.store, self.session)
+                elif action == "QUIT":
+                    answer = ask_end_reason(self.screen, self.clock)
+                    if answer:
+                        self.quit(*answer)
 
             elif self.current_game_state == "LEVEL_SELECT_MENU":
-                level_choice = self.main_menu.show_levels_menu()
-                if level_choice == "BACK":
+                choice = self.main_menu.show_levels_menu()
+                if choice == "BACK":
                     self.current_game_state = "MENU"
-                elif level_choice == "TRIAL": 
-                    self.start_level("TRIAL")
-                elif level_choice == "LEVEL_1":
-                    self.start_level("LEVEL_1")
-                elif level_choice == "LEVEL_2": 
-                    self.start_level("LEVEL_2")
-                elif level_choice == "LEVEL_3": 
-                    self.start_level("LEVEL_3")
-                elif level_choice == "LEVEL_4": 
-                    self.start_level("LEVEL_4")
-                elif level_choice == "LEVEL_5": 
-                    self.start_level("LEVEL_5")
-                elif level_choice == "LEVEL_6": 
-                    self.start_level("LEVEL_6")
-                elif level_choice == "LEVEL_7": 
-                    self.start_level("LEVEL_7")
-                elif level_choice == "LEVEL_8": 
-                    self.start_level("LEVEL_8")
+                elif choice in LEVELS and self.level_allowed(LEVELS[choice]["number"]):
+                    self.start_level(choice)
 
             elif self.current_game_state == "PLAYING_LEVEL":
-                self.screen.fill("black") 
-                if self.active_level_instance:
-                    level_status = self.active_level_instance.run()
-
-                    self.ui.display(self.active_level_instance.player, getattr(self.active_level_instance, "hearts_to_collect", 0))
-
-                    if getattr(self.active_level_instance, "level_complete", False):
-                        total_valid = getattr(self.active_level_instance, "gesture_valid_count", 0)
-                        total_gesture = getattr(self.active_level_instance, "gesture_total_count", 0)
-                        avg_conf = getattr(self.active_level_instance, "avg_confidence", 0.0)
-                        play_time = getattr(self.active_level_instance, "play_time", "00:00")
-
-                        # BARU reset
-                        self.active_level_instance = None
-                        self.current_game_state = "MENU"
-
-                        self.show_evaluation_screen(total_valid, total_gesture, avg_conf, play_time)
-
-                    if level_status == "LEVEL_COMPLETE_PROCEED":
-                        print(f"{self.current_level_key} complete. Proceeding...")
-                        if self.current_level_key == "LEVEL_1":
-                            self.start_level("LEVEL_2")
-                        elif self.current_level_key == "LEVEL_2":
-                            self.start_level("LEVEL_3")
-                        elif self.current_level_key == "LEVEL_3":
-                            self.start_level("LEVEL_4")
-                        elif self.current_level_key == "LEVEL_4":
-                            self.start_level("LEVEL_5")
-                        elif self.current_level_key == "LEVEL_5":
-                            self.start_level("LEVEL_6")
-                        elif self.current_level_key == "LEVEL_6":
-                            self.start_level("LEVEL_7")
-                        elif self.current_level_key == "LEVEL_7":
-                            self.start_level("LEVEL_8")
-                        elif self.current_level_key == "LEVEL_8":
-                            print("Level 8 complete! Congratulations!")
-                            self.active_level_instance = None
-                            self.current_game_state = "MENU"
-                        else:
-                            print(f"No next level defined after {self.current_level_key}. Returning to menu.")
-                            self.active_level_instance = None
-                            self.current_game_state = "MENU"
-                    
-                    elif level_status == "RETURN_TO_MENU":
-                        self.active_level_instance = None
-                        self.current_game_state = "MENU"
-                    
-                    elif level_status == "PAUSED": 
-                        # Simpan layar saat ini jika status PAUSED dikembalikan oleh level
-                        # (Meskipun lebih umum K_ESCAPE ditangani di loop utama Game)
-                        if not hasattr(self, 'last_game_surface_before_pause'):
-                             self.last_game_surface_before_pause = self.screen.copy()
-                        self.current_game_state = "PAUSE_MENU"
-
-                else:
-                    print("Error: No active level instance while in PLAYING_LEVEL state.")
+                level = self.active_level_instance
+                if level is None:
                     self.current_game_state = "MENU"
-            
+                elif level.run() == "LEVEL_FINISHED":
+                    result = level.result
+                    attempt, is_pb = self.save_result(result)
+                    self.active_level_instance = None
+                    is_trial = not result.get("level_number")
+                    next_key = self.suggested_level_key() if is_trial else self.next_level_key(self.current_level_key)
+                    action, keluhan, catatan = self.show_result_screen(result, next_key, is_pb)
+                    self.logger.update_level_notes(attempt, keluhan, catatan)
+                    if action == "NEXT" and next_key:
+                        self.start_level(next_key)
+                    else:
+                        self.current_game_state = "MENU"
+
             elif self.current_game_state == "PAUSE_MENU":
-                pause_action = self.main_menu.show_pause_menu(getattr(self, 'last_game_surface_before_pause', None))
-                if pause_action == "RESUME":
+                action = self.main_menu.show_pause_menu(getattr(self, 'last_game_surface_before_pause', None))
+                if action == "RESUME":
+                    if self.active_level_instance:
+                        self.active_level_instance.resume()
                     self.current_game_state = "PLAYING_LEVEL"
-                elif pause_action == "MENU":
-                    self.active_level_instance = None 
-                    self.current_game_state = "MENU"
-                
+                elif action == "MENU":
+                    self.stop_level_by_operator()
+                elif action == "QUIT":
+                    self.quit()
                 if hasattr(self, 'last_game_surface_before_pause'):
                     del self.last_game_surface_before_pause
-                
-                if self.ui.is_paused:
-                    overlay = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
-                    overlay.fill((0, 0, 0, 150))
-                    self.screen.blit(overlay, (0, 0))
-
-                    font = pygame.font.Font(None, 60)
-                    text = font.render("Game Paused", True, (255, 255, 255))
-                    text_rect = text.get_rect(center=(self.screen.get_width()//2, self.screen.get_height()//2))
-                    self.screen.blit(text, text_rect)
-
-                    pygame.display.update()
-                    self.clock.tick(FPS)
-                    continue  # lewati update game kalau paused
 
             pygame.display.update()
             self.clock.tick(FPS)
 
-    def show_evaluation_screen(self, total_valid, total_gesture, avg_confidence, play_time):
+    # ------------------------------------------------------------------
+    def show_result_screen(self, result, next_key, is_pb=False):
+        """Hasil level + keluhan/catatan (Lembar 2). Mengembalikan (aksi, keluhan, catatan)."""
+        is_trial = not result.get("level_number")
+        card = pygame.Rect(0, 0, 860, 560)
+        card.center = (WIDTH // 2, HEIGHT // 2 - 10)
+        keluhan = T.Segmented((card.x + 230, card.y + 360, 300, 48), [("Tidak", "Tidak"), ("Ya", "Ya")], "Tidak")
+        note = T.TextField((card.x + 230, card.y + 426, card.w - 270, 48), max_len=120, placeholder="opsional")
+        if next_key:
+            label = (f"Mulai Level {LEVELS[next_key]['number']}" if is_trial
+                     else f"Lanjut Level {LEVELS[next_key]['number']}")
+            b_next = T.UIButton((card.right - 330, card.bottom + 20, 330, 62), label, "success", 26)
+            b_menu = T.UIButton((card.x, card.bottom + 20, 240, 62), "Menu", "secondary", 24)
+        else:
+            b_next = None
+            b_menu = T.UIButton((card.centerx - 150, card.bottom + 20, 300, 62), "Kembali ke menu", "primary", 24)
+        if is_pb:
+            sound.play("new_record")
+        heart = T.image("graphics/items/heart.png", (52, 52))
+        heart_empty = heart.copy()
+        heart_empty.set_alpha(60)
+        status_label, status_color = STATUS_TEXT.get(result["status"], (result["status"], T.MUTED))
 
-        font_title = pygame.font.Font(None, 60)
-        font_text = pygame.font.Font(None, 40)
-        font_button = pygame.font.Font(None, 36)
-
-        WHITE = (255, 255, 255)
-        BLACK = (0, 0, 0)
-        GREY = (40, 40, 40)
-        BLUE = (0, 120, 255)
-
-        popup_width, popup_height = 600, 360
-        popup_rect = pygame.Rect(
-            (self.screen.get_width() - popup_width) // 2,
-            (self.screen.get_height() - popup_height) // 2,
-            popup_width,
-            popup_height
-        )
-
-        # Posisi tombol
-        button_width, button_height = 250, 60
-        button_rect = pygame.Rect(
-            popup_rect.centerx - button_width // 2,
-            popup_rect.bottom - button_height - 15,
-            button_width,
-            button_height
-        )
-
-        # BUAT TOMBOL SEKALI SAJA
-        back_button = Button(button_rect.center, "BACK TO MENU", font_button, "white", "blue")
-
-        waiting = True
-        while waiting:
+        while True:
+            mouse = pygame.mouse.get_pos()
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
-                    pygame.quit()
-                    sys.exit()
+                    self.logger.update_level_notes(self.logger.attempt, keluhan.value, note.value.strip())
+                    self.quit()
+                if handle_common_event(event):
+                    continue
+                keluhan.handle(event)
+                note.handle(event)
+                if b_next and b_next.clicked(event):
+                    return "NEXT", keluhan.value, note.value.strip()
+                if b_menu.clicked(event):
+                    return "MENU", keluhan.value, note.value.strip()
 
-                elif event.type == pygame.MOUSEBUTTONDOWN:
-                    if back_button.check_click(event.pos):
-                        print("[DEBUG] Back to Menu diklik")
-                        self.current_game_state = "MENU"
-                        self.active_level_instance = None
-                        return
+            T.background(self.screen, dim=190)
+            T.panel(self.screen, card, radius=18)
+            title = "PETA LATIHAN SELESAI" if is_trial else f"LEVEL {result['level_number']} SELESAI"
+            T.text(self.screen, title, 30, T.TEXT, (card.centerx, card.y + 28), "midtop", title=True)
+            chip = pygame.Rect(0, 0, 360, 42)
+            chip.midtop = (card.centerx, card.y + 84)
+            pygame.draw.rect(self.screen, status_color, chip, border_radius=21)
+            T.text(self.screen, status_label, 22, T.WHITE, chip.center, "center", bold=True)
+            T.text(self.screen, ENDED_BY_TEXT.get(result["ended_by"], ""), 18, T.MUTED,
+                   (card.centerx, chip.bottom + 8), "midtop")
+            if is_pb:
+                T.text(self.screen, "Rekor pribadi baru!", 22, T.GOLD, (card.centerx, chip.bottom + 34), "midtop", bold=True)
 
-            self.screen.fill(BLACK)
+            x = card.centerx - (result["hearts_target"] * 60) // 2
+            for i in range(result["hearts_target"]):
+                self.screen.blit(heart if i < result["hearts_collected"] else heart_empty, (x + i * 60, card.y + 200))
+            stats = [("Waktu", f"{format_mmss(result['completion_time_s'])} / {format_mmss(result['time_limit_s'])}"),
+                     ("Hati", f"{result['hearts_collected']} / {result['hearts_target']}"),
+                     ("Capaian", f"{result['hcr_percent']:.0f}%"),
+                     ("Langkah", str(result.get("gesture_steps", 0)))]
+            sx = card.x + 60
+            for k, v in stats:
+                T.text(self.screen, k, 18, T.MUTED, (sx, card.y + 268))
+                T.text(self.screen, v, 26, T.TEXT, (sx, card.y + 292), bold=True)
+                sx += 190
 
-            pygame.draw.rect(self.screen, GREY, popup_rect, border_radius=20)
-            pygame.draw.rect(self.screen, WHITE, popup_rect, 3, border_radius=20)
-
-            # Teks
-            title_text = font_title.render("Evaluasi Level Selesai", True, WHITE)
-            valid_text = font_text.render(f"Gesture Valid: {total_valid} dari {total_gesture}", True, WHITE)
-            conf_text = font_text.render(f"Rata-rata Confidence: {avg_confidence:.2f}%", True, WHITE)
-            time_text = font_text.render(f"Waktu Bermain: {play_time}", True, WHITE)
-
-            self.screen.blit(title_text, (popup_rect.centerx - title_text.get_width() // 2, popup_rect.top + 40))
-            self.screen.blit(valid_text, (popup_rect.centerx - valid_text.get_width() // 2, popup_rect.top + 120))
-            self.screen.blit(conf_text, (popup_rect.centerx - conf_text.get_width() // 2, popup_rect.top + 170))
-            self.screen.blit(time_text, (popup_rect.centerx - time_text.get_width() // 2, popup_rect.top + 210))
-
-            # Tombol (UPDATE ONLY)
-            back_button.change_color(pygame.mouse.get_pos())
-            back_button.draw(self.screen)
-
+            T.text(self.screen, "Keluhan pasien", 22, T.TEXT, (card.x + 40, card.y + 372))
+            keluhan.draw(self.screen)
+            T.text(self.screen, "Catatan", 22, T.TEXT, (card.x + 40, card.y + 438))
+            note.draw(self.screen, 22)
+            T.text(self.screen, "Diisi operator untuk Lembar Pengumpul Data 2.", 16, T.MUTED,
+                   (card.x + 40, card.bottom - 36))
+            for b in (b_next, b_menu):
+                if b:
+                    b.draw(self.screen, mouse)
             pygame.display.flip()
             self.clock.tick(30)
 
-if __name__ == '__main__':
-    game = Game()
+
+def main():
+    args = parse_args()
+    pygame.init()
+    screen = create_window(args.fullscreen)
+    clock = pygame.time.Clock()
+    sound.init()
+    sound.music("menu")
+    store = ProgressStore(STAGE2_ROOT)
+    if args.uji:
+        info = uji_info(args)
+    else:
+        info = run_session_form(screen, clock, STAGE1_ROOT, store.levels_attempted, default_camera=args.camera)
+        if info is None:
+            pygame.quit()
+            print("[INFO] Pendaftaran dibatalkan.")
+            return 0
+    game = Game(args, info, screen, clock)
     try:
         game.run()
     finally:
-        # --- PERUBAHAN UNTUK DEBUGGING ---
-        # Pastikan debugger dan kamera dihentikan dengan benar saat program keluar
         print("\nExiting game...")
-        if hasattr(game, 'debugger'):
-            game.debugger.stop()
-        if hasattr(game, 'camera'):
-            game.camera.release()
+        game.end_session("lainnya", "program berhenti tidak normal")
         pygame.quit()
-        sys.exit()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

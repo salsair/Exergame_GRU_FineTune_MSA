@@ -88,7 +88,7 @@ class TestWriter(unittest.TestCase):
         with open(os.path.join(w.session_dir, "session.json"), encoding="utf-8") as f:
             meta = json.load(f)
         self.assertEqual(meta["end_reason"], "selesai")
-        self.assertEqual(meta["gesture_labels"], ["palm", "fist", "thumb_index", "grabbing"])
+        self.assertEqual(meta["gesture_labels"], ["palm", "fist", "grabbing", "thumb_index"])
         self.assertEqual(meta["hand_side"], "kanan")
         self.assertIsNotNone(meta["ended_at"])
 
