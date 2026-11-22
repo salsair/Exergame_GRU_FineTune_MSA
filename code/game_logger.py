@@ -152,6 +152,13 @@ class GameSessionLogger:
             if self._n_frames % self._flush_every == 0:
                 self._frames_f.flush()
 
+    def flush(self):
+        """Tulis buffer ke disk (dipakai sebelum MSA dalam game membaca frames.csv)."""
+        with self._lock:
+            if not self.closed:
+                self._frames_f.flush()
+                self._events_f.flush()
+
     def control_event(self, ev):
         """event_sink kamera."""
         self._event(source="control", t_abs=ev.get("t"), type=ev["type"], gesture=ev.get("gesture"),

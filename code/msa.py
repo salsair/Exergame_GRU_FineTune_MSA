@@ -170,7 +170,7 @@ def _f(x):
         return None
 
 
-def load_session(sdir):
+def load_session(sdir, only_attempt=None):
     with open(os.path.join(sdir, "session.json"), encoding="utf-8") as f:
         meta = json.load(f)
     with open(os.path.join(sdir, "events.csv"), newline="", encoding="utf-8") as f:
@@ -184,6 +184,8 @@ def load_session(sdir):
         it, ia, idt = head.index("t_s"), head.index("attempt"), head.index("detected")
         ilm = [head.index(c) for c in LM_COLS]
         for row in rdr:
+            if only_attempt is not None and (len(row) < len(head) or row[ia] != str(only_attempt)):
+                continue                      # mode dalam game: hanya percobaan ini; baris yang belum utuh dilewati
             fr = frames[row[ia]]
             fr["t"].append(float(row[it]))
             det = row[idt] == "1" and row[ilm[0]] != ""
@@ -248,8 +250,9 @@ def loss_runs(t, det, min_loss_s):
 # ----------------------------------------------------------------------------
 # Analisis
 # ----------------------------------------------------------------------------
-def analyse_session(sdir, params=PARAMS):
-    meta, events, levels, frames = load_session(sdir)
+def analyse_session(sdir, params=PARAMS, only_attempt=None):
+    """only_attempt: hanya hitung satu percobaan (dipakai tampilan hasil di game); None = seluruh sesi."""
+    meta, events, levels, frames = load_session(sdir, only_attempt)
     cam = meta.get("camera_actual") or {}
     W = cam.get("width") or params["default_camera"][0]
     H = cam.get("height") or params["default_camera"][1]
@@ -264,6 +267,8 @@ def analyse_session(sdir, params=PARAMS):
     lvl_rows, ep_rows, tr_rows, ci_rows = [], [], [], []
     for lv in levels:
         att = lv.get("attempt")
+        if only_attempt is not None and str(att) != str(only_attempt):
+            continue
         key = dict(base, level=int(_f(lv.get("level_number")) or 0), attempt=int(_f(att) or 0))
         t0, t1 = _f(lv.get("t_start_s")), _f(lv.get("t_end_s"))
         evs = sorted([e for e in ev_by.get(att, []) if e.get("level") not in ("", None)],

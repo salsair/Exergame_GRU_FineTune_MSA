@@ -16,7 +16,10 @@ Alur sesi Tahap 2 (Subbab 3.3.8 proposal):
 
 import argparse
 import hashlib
+import csv
+import os
 import sys
+import threading
 from datetime import date, datetime
 
 import pygame
@@ -230,6 +233,42 @@ class Game:
         self.active_level_instance = None
         self.current_game_state = "MENU"
 
+    MSA_LIVE_COLUMNS = ("session_id", "participant", "hand_condition", "level", "attempt", "ts_ldlj_mean",
+                        "ts_n_valid", "pc_mean", "dwell_mean_s", "dwell_max_hold_s", "dwell_resets", "ci_count",
+                        "ci_per_min")
+
+    def start_msa_live(self, attempt):
+        """Hitung MSA level yang baru selesai di thread terpisah. Gagal = tampil '-', permainan tidak terganggu."""
+        state = {"attempt": attempt, "state": "mati", "row": None}
+        self.msa_live = state
+        if not MSA_LIVE:
+            return state
+        state["state"] = "menghitung"
+        sdir = self.logger.session_dir
+
+        def work():
+            try:
+                import msa
+                self.logger.flush()
+                rows = msa.analyse_session(sdir, only_attempt=attempt)[0]
+                if not rows:
+                    raise ValueError("tidak ada baris level untuk attempt ini")
+                state["row"] = rows[0]
+                path = os.path.join(sdir, "msa_live.csv")
+                new = not os.path.exists(path)
+                with open(path, "a", newline="", encoding="utf-8") as f:
+                    w = csv.DictWriter(f, fieldnames=self.MSA_LIVE_COLUMNS, extrasaction="ignore")
+                    if new:
+                        w.writeheader()
+                    w.writerow(rows[0])
+                state["state"] = "selesai"
+            except Exception as e:                      # jangan pernah mengganggu permainan
+                print(f"[WARN] MSA dalam game gagal (analisis resmi tetap dari msa.py): {e}")
+                state["state"] = "gagal"
+
+        threading.Thread(target=work, daemon=True).start()
+        return state
+
     def discard_level_by_operator(self):
         """Batalkan level yang salah dipilih: TIDAK masuk levels.csv, riwayat, maupun analisis.
         Jejaknya tetap ada di events.csv/session.json (level_discard) supaya bisa ditelusuri."""
@@ -322,6 +361,7 @@ class Game:
                 elif level.run() == "LEVEL_FINISHED":
                     result = level.result
                     attempt, is_pb = self.save_result(result)
+                    self.start_msa_live(attempt)
                     self.active_level_instance = None
                     is_trial = not result.get("level_number")
                     next_key = self.suggested_level_key() if is_trial else self.next_level_key(self.current_level_key)
@@ -351,13 +391,42 @@ class Game:
             self.clock.tick(FPS)
 
     # ------------------------------------------------------------------
+    @staticmethod
+    def _fmt(v, nd=2):
+        try:
+            return "-" if v in (None, "") else f"{float(v):.{nd}f}"
+        except (TypeError, ValueError):
+            return "-"
+
+    def draw_msa_live(self, card):
+        """Empat parameter MSA level ini, terpisah (tanpa skor gabungan atau penilaian). Gaya sama dengan
+        baris statistik di atasnya. Arah pembacaan dan definisi: code/msa.py dan Subbab 2.11 proposal."""
+        st = getattr(self, "msa_live", None)
+        if not st or st["state"] == "mati":
+            return
+        T.text(self.screen, "Analisis gerakan (MSA)", 16, T.MUTED, (card.x + 60, card.y + 306))
+        sx, y = card.x + 60, card.y + 330
+        if st["state"] != "selesai" or not st["row"]:
+            msg = "menghitung..." if st["state"] == "menghitung" else "tidak tersedia"
+            T.text(self.screen, msg, 22, T.MUTED, (sx, y + 10))
+            return
+        r, f = st["row"], self._fmt
+        items = [("Kelancaran", f(r.get("ts_ldlj_mean"))),
+                 ("Konsistensi", f(r.get("pc_mean"), 3)),
+                 ("Dwell", f"{f(r.get('dwell_mean_s'))} s"),
+                 ("Gangguan", str(r.get("ci_count", "-")))]
+        for label, value in items:
+            T.text(self.screen, label, 18, T.MUTED, (sx, y))
+            T.text(self.screen, value, 26, T.TEXT, (sx, y + 22), bold=True)
+            sx += 190
+
     def show_result_screen(self, result, next_key, is_pb=False):
         """Hasil level + keluhan/catatan (Lembar 2). Mengembalikan (aksi, keluhan, catatan)."""
         is_trial = not result.get("level_number")
         card = pygame.Rect(0, 0, 860, 560)
         card.center = (WIDTH // 2, HEIGHT // 2 - 10)
-        keluhan = T.Segmented((card.x + 230, card.y + 360, 300, 48), [("Tidak", "Tidak"), ("Ya", "Ya")], "Tidak")
-        note = T.TextField((card.x + 230, card.y + 426, card.w - 270, 48), max_len=120, placeholder="opsional")
+        keluhan = T.Segmented((card.x + 230, card.y + 400, 300, 48), [("Tidak", "Tidak"), ("Ya", "Ya")], "Tidak")
+        note = T.TextField((card.x + 230, card.y + 462, card.w - 270, 48), max_len=120, placeholder="opsional")
         if next_key:
             label = (f"Mulai Level {LEVELS[next_key]['number']}" if is_trial
                      else f"Lanjut Level {LEVELS[next_key]['number']}")
@@ -391,9 +460,9 @@ class Game:
             T.background(self.screen, dim=190)
             T.panel(self.screen, card, radius=18)
             title = "PETA LATIHAN SELESAI" if is_trial else f"LEVEL {result['level_number']} SELESAI"
-            T.text(self.screen, title, 30, T.TEXT, (card.centerx, card.y + 28), "midtop", title=True)
+            T.text(self.screen, title, 30, T.TEXT, (card.centerx, card.y + 24), "midtop", title=True)
             chip = pygame.Rect(0, 0, 360, 42)
-            chip.midtop = (card.centerx, card.y + 84)
+            chip.midtop = (card.centerx, card.y + 74)
             pygame.draw.rect(self.screen, status_color, chip, border_radius=21)
             T.text(self.screen, status_label, 22, T.WHITE, chip.center, "center", bold=True)
             T.text(self.screen, ENDED_BY_TEXT.get(result["ended_by"], ""), 18, T.MUTED,
@@ -403,23 +472,24 @@ class Game:
 
             x = card.centerx - (result["hearts_target"] * 60) // 2
             for i in range(result["hearts_target"]):
-                self.screen.blit(heart if i < result["hearts_collected"] else heart_empty, (x + i * 60, card.y + 200))
+                self.screen.blit(heart if i < result["hearts_collected"] else heart_empty, (x + i * 60, card.y + 176))
             stats = [("Waktu", f"{format_mmss(result['completion_time_s'])} / {format_mmss(result['time_limit_s'])}"),
                      ("Hati", f"{result['hearts_collected']} / {result['hearts_target']}"),
                      ("Capaian", f"{result['hcr_percent']:.0f}%"),
                      ("Langkah", str(result.get("gesture_steps", 0)))]
             sx = card.x + 60
             for k, v in stats:
-                T.text(self.screen, k, 18, T.MUTED, (sx, card.y + 268))
-                T.text(self.screen, v, 26, T.TEXT, (sx, card.y + 292), bold=True)
+                T.text(self.screen, k, 18, T.MUTED, (sx, card.y + 238))
+                T.text(self.screen, v, 26, T.TEXT, (sx, card.y + 260), bold=True)
                 sx += 190
 
-            T.text(self.screen, "Keluhan pasien", 22, T.TEXT, (card.x + 40, card.y + 372))
+            self.draw_msa_live(card)
+            T.text(self.screen, "Keluhan pasien", 22, T.TEXT, (card.x + 40, card.y + 412))
             keluhan.draw(self.screen)
-            T.text(self.screen, "Catatan", 22, T.TEXT, (card.x + 40, card.y + 438))
+            T.text(self.screen, "Catatan", 22, T.TEXT, (card.x + 40, card.y + 474))
             note.draw(self.screen, 22)
             T.text(self.screen, "Diisi operator untuk Lembar Pengumpul Data 2.", 16, T.MUTED,
-                   (card.x + 40, card.bottom - 36))
+                   (card.x + 40, card.bottom - 34))
             for b in (b_next, b_menu):
                 if b:
                     b.draw(self.screen, mouse)

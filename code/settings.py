@@ -78,6 +78,12 @@ STAGE2_ROOT = "data/stage2"          # log sesi game + riwayat_permainan.csv
 # Matikan dengan False. Lewat perintah: python code\main.py --keyboard (memaksa aktif).
 ALLOW_KEYBOARD = True
 
+# Motion Stability Analysis di layar hasil level: empat parameter dihitung dari log level yang baru selesai
+# (kode yang sama dengan code\msa.py) di thread terpisah, ditampilkan sebagai angka deskriptif tanpa skor
+# gabungan, dan disalin ke msa_live.csv di folder sesi. Kegagalan hitung tidak memengaruhi permainan.
+# Analisis resmi tetap dari: python code\msa.py. Matikan dengan False.
+MSA_LIVE = True
+
 # ---------------------------------------------------------------------------
 # Gambar panduan gestur.
 # PERHATIAN: nama file baseline menyesatkan. Isi gambarnya:
