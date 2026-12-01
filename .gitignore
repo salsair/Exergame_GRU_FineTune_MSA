@@ -2,5 +2,18 @@ __pycache__/
 *.pyc
 venv/
 .venv/
-debug_logs/
+
+# data pasien dan log sesi: jangan pernah di-commit
 data/
+debug_logs/
+
+# berkas bawaan macOS dan lingkungan conda Mac
+.conda/
+__MACOSX/
+.DS_Store
+
+# berkas kerja lokal
+ui/
+clear
+*.numbers
+Presentasi Protokol Etik*.pptx
